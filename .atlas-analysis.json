@@ -1,0 +1,104 @@
+{
+  "projectType": "saas",
+  "projectName": "SIUT-ITSM",
+  "projectDescription": "Official web portal for the SIUT-ITSM labor union, providing members with access to news, loan management, documents, messaging, and administrative tools.",
+  "theme": "linden",
+  "primaryColor": "#1a56a4",
+  "lightColor": "#3b82f6",
+  "darkColor": "#1e3a6e",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Getting Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "installation"
+            ]
+          },
+          {
+            "group": "Configuration",
+            "pages": [
+              "configuration/environment",
+              "configuration/database",
+              "configuration/email"
+            ]
+          },
+          {
+            "group": "Core Features",
+            "pages": [
+              "features/authentication",
+              "features/user-management",
+              "features/publications",
+              "features/loans",
+              "features/messaging",
+              "features/documents",
+              "features/transparency"
+            ]
+          },
+          {
+            "group": "Administration",
+            "pages": [
+              "admin/roles-permissions",
+              "admin/settings",
+              "admin/import-data"
+            ]
+          },
+          {
+            "group": "Development",
+            "pages": [
+              "development/architecture",
+              "development/modules",
+              "development/testing",
+              "development/deployment"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Authentication system with magic link and password reset via PHPMailer",
+    "Role-based access control with middleware (Auth, Role)",
+    "Publications module (news, announcements, transparency documents)",
+    "Loan management for union members",
+    "Internal messaging/mailbox (buzón)",
+    "PDF generation with dompdf",
+    "File uploads and document repositories",
+    "CSV data import for users and addresses",
+    "Latte templating engine for server-side views",
+    "PHP-DI dependency injection container",
+    "Docker/Containerfile support for containerized deployment"
+  ],
+  "publicApiSurface": [
+    "GET /index.php — Public home page",
+    "GET /publicaciones/ — Public publications listing",
+    "GET /transparencia.php — Transparency portal",
+    "GET /acerca.php — About page",
+    "GET /contacto.php — Contact page",
+    "GET /portal/index.php — Member portal dashboard",
+    "GET /portal/usuarios/ — User management (admin)",
+    "GET /portal/prestamos/ — Loan management",
+    "GET /portal/buzon/ — Internal messaging",
+    "GET /portal/publicaciones/ — Publications management",
+    "GET /portal/configuracion/ — System settings",
+    "GET /portal/perfiles/ — User profiles",
+    "GET /portal/repositorios/ — Document repositories",
+    "GET /portal/transparencia/ — Transparency management",
+    "GET /pdf.php — PDF generation endpoint",
+    "LoginUseCase::execute()",
+    "LogoutUseCase::execute()",
+    "PasswordResetUseCase::execute()",
+    "ChangePasswordWithTokenUseCase::execute()",
+    "RecoverPasswordWithMagicLinkUseCase::execute()",
+    "CreateUserUseCase::execute()",
+    "CreatePublicationUseCase::execute()",
+    "UpdatePublicationUseCase::execute()",
+    "DeletePublicationUseCase::execute()",
+    "FindPublicationByIdUseCase::execute()",
+    "FindPublicationsByTypeUseCase::execute()"
+  ]
+}
