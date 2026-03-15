@@ -1,0 +1,89 @@
+---
+title: 'Loans'
+description: 'Simulate, request, and track salary-discount loans for union members.'
+keywords: ['loans', 'prestamos', 'simulador', 'amortizacion', 'salary discount']
+---
+
+The loans module (Préstamos) allows union members to simulate and request loans that are repaid through periodic salary discounts. The system calculates amortization schedules using compound interest and supports multiple simultaneous discount categories per loan.
+
+## What are union loans?
+
+SIUT-ITSM loans are advances repaid through deductions from the member's salary. Each loan is tied to one or more **income categories** (categorías de tipo de ingreso) — predefined discount types such as bi-weekly pay, monthly pay, or one-time payments (e.g., Christmas bonus). The repayment frequency and maximum number of periods are determined by the category.
+
+## Loan simulator
+
+Before submitting a formal request, members can model different scenarios using the simulator at `/portal/prestamos/simulador.php`.
+
+<Steps>
+  <Step title="Open the simulator">
+    Go to **Portal → Préstamos → Simular Préstamo**.
+  </Step>
+  <Step title="Add discount items">
+    Each row represents one income category to be discounted. For each row, enter:
+    - **Monto** — the amount to discount from that income source.
+    - **Tipo** — the income category (e.g., quincena, mensual, aguinaldo). Only active categories are selectable, and each can be used at most once per simulation.
+    - **Cantidad** — for periodic categories, the number of periods. The system calculates the maximum allowable periods based on the current date and the fiscal cutoff (November 20 of the current year).
+  </Step>
+  <Step title="Review the total">
+    The **Total solicitado** figure at the top updates in real time as you enter amounts. It shows the sum of all discount items.
+  </Step>
+  <Step title="Run the simulation">
+    Click **Simular**. The system generates a full amortization schedule for each discount item, showing:
+    - Payment number
+    - Payment date
+    - Principal applied (capital soluto)
+    - Interest charged
+    - Period payment amount (cuota)
+    - Remaining balance
+  </Step>
+  <Step title="Download the PDF">
+    The simulation results page includes a **Download PDF** option (`/portal/prestamos/pdf-simulados.php`). The PDF shows a summary (total requested, total interest, total to pay) followed by a detailed amortization table per category.
+  </Step>
+</Steps>
+
+<Note>
+  The simulator uses compound interest (interés compuesto). Periodic loans (quincena, mensual) use a German amortization method (saldo decreciente), while non-periodic loans (e.g., aguinaldo) use a constant annuity with compound interest.
+</Note>
+
+## Calculation methods
+
+| Loan type | Method | Notes |
+|---|---|---|
+| Periodic (quincena, mensual) | German / declining balance | Equal principal payments; interest decreases each period. |
+| Non-periodic (aguinaldo, one-time) | Compound interest, constant payment | Equal total payments; interest portion changes each period. |
+
+## Payment periods
+
+The `UnidadEnum` defines the supported time units for discount frequency:
+
+| Unit | Description |
+|---|---|
+| Día | Daily |
+| Semana | Weekly |
+| Mes | Monthly |
+| Quincena | Bi-weekly (every 15 days) |
+
+The simulator respects the **fiscal year cutoff** of November 20. No periods are scheduled beyond that date, ensuring deductions do not conflict with year-end payroll processing.
+
+## Active loans
+
+The active loans page (`/portal/prestamos/activos.php`) is reserved for viewing current outstanding loans. Access is restricted based on role — members see their own loans while administrators can view all.
+
+## Loan entities
+
+The data model supporting the module includes:
+
+| Entity | Purpose |
+|---|---|
+| `Prestamo` | Core loan record |
+| `Amortizacion` | Individual amortization period entries |
+| `ConfiguracionPago` | Payment schedule configuration |
+| `Comprobante` | Payment receipts/vouchers |
+| `PagoExtraordinario` | Extraordinary/early payments |
+| `Reestructuracion` | Loan restructuring records |
+| `Documento` | Loan-related documents |
+| `CategoriaTipoIngreso` | Income category (discount source) definitions |
+
+<Tip>
+  The simulated PDF is a non-binding estimate. The final amounts may vary if the member's salary or benefits change before the loan is processed.
+</Tip>

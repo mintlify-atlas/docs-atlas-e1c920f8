@@ -1,0 +1,85 @@
+---
+title: 'Messaging'
+description: 'The internal message inbox (buzón) for member inquiries and admin responses.'
+keywords: ['messaging', 'buzon', 'inbox', 'messages', 'notifications']
+---
+
+The messaging module (Buzón de Mensajes) provides an internal channel for union members to send messages and for administrators and líderes to respond. Messages are grouped by sender for easy triage.
+
+## Message types
+
+| Type | Value | Description |
+|---|---|---|
+| General contact | `contacto_general` | General questions or requests addressed to the union. |
+| Transparency inquiry | `transparencia_duda` | Questions submitted through the transparency portal. |
+| Complaint | `buzon_queja` | Formal complaints submitted by members. |
+
+## Message states
+
+Each message moves through the following lifecycle:
+
+| State | Value | Meaning |
+|---|---|---|
+| Open | `abierto` | Newly received, not yet reviewed. |
+| In progress | `en_proceso` | Being handled by an administrator or líder. |
+| Answered | `respondido` | A response has been sent. |
+| Closed | `cerrado` | The inquiry is resolved and closed. |
+| Archived | `archivado` | Moved to the archive. |
+
+## Message priority
+
+| Priority | Value |
+|---|---|
+| Low | `baja` |
+| Medium | `media` |
+| High | `alta` |
+| Urgent | `urgente` |
+
+## Sending a message
+
+<Tabs>
+  <Tab title="As a member (agremiado)">
+    <Steps>
+      <Step title="Open the buzón">
+        Go to **Portal → Buzón** (`/portal/buzon/index.php`).
+      </Step>
+      <Step title="Write a message">
+        In the **Nuevo mensaje** panel on the right, type your message in the text area.
+      </Step>
+      <Step title="Submit">
+        Click **Enviar mensaje**. Your message appears in the left panel grouped under your name.
+      </Step>
+    </Steps>
+  </Tab>
+  <Tab title="As admin or líder">
+    Administrators and líderes see messages grouped by sender. Each message group is collapsible. Within a group, individual messages show the full text and timestamp.
+
+    To reply to a message:
+    <Steps>
+      <Step title="Locate the message">
+        Find the sender's group and expand it. Click **Responder** next to the specific message.
+      </Step>
+      <Step title="Write a response">
+        Type the reply in the inline form that appears below the message.
+      </Step>
+      <Step title="Send the response">
+        Click **Enviar respuesta**. The response is attached to the original message and visible to the member.
+      </Step>
+    </Steps>
+  </Tab>
+</Tabs>
+
+## Inbox view
+
+The buzón at `/portal/buzon/index.php` renders all messages dynamically from JSON data embedded in the page. The view adapts based on role:
+
+- **Agremiados** see only their own messages grouped under "Tú".
+- **Administradores and líderes** see messages grouped by the sender's full name (first name + surnames), with a badge showing the count per person.
+
+## Filtering by date
+
+A date picker at the top of the buzón page lets you filter messages by date. Selecting a date shows only messages sent on that day. Click **Limpiar** to reset the filter and show all messages.
+
+<Note>
+  Replies are displayed inline beneath the original message, indented with a left border to distinguish them from the primary message thread.
+</Note>

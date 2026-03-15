@@ -1,0 +1,95 @@
+---
+title: "Introduction"
+description: "Official web portal for the SIUT-ITSM labor union — providing members with access to news, loan management, documents, messaging, and administrative tools."
+---
+
+# SIUT-ITSM Portal
+
+The **SIUT-ITSM** (Sindicato Único de Trabajadores del Instituto Tecnológico Superior de Macuspana) portal is the official web platform for union members and administrators. Built with PHP 8.3+ and a modular architecture, it provides everything the union needs to operate digitally.
+
+<CardGroup cols={2}>
+  <Card title="Quick Start" icon="rocket" href="/quickstart">
+    Get up and running with the portal in minutes
+  </Card>
+  <Card title="Installation" icon="download" href="/installation">
+    Full installation guide with all prerequisites
+  </Card>
+  <Card title="Core Features" icon="star" href="/features/authentication">
+    Explore authentication, loans, publications, and more
+  </Card>
+  <Card title="Administration" icon="gear" href="/admin/roles-permissions">
+    Manage users, roles, and system settings
+  </Card>
+</CardGroup>
+
+## What is SIUT-ITSM?
+
+The SIUT-ITSM portal serves as the digital hub for union operations, providing:
+
+- **Member portal** — A secure area where union members can access personalized services
+- **Publications** — News, announcements, agreements, and official union documents
+- **Loan management** — Track and manage member loan requests and approvals
+- **Transparency** — Public-facing transparency documents and financial disclosures
+- **Messaging** — Internal mailbox (buzón) for communication between members and administrators
+- **Document repositories** — Organized storage for forms, formats, and reference materials
+- **PDF generation** — On-demand generation of official union documents
+
+## Technology stack
+
+<CardGroup cols={2}>
+  <Card title="PHP 8.3+" icon="php">
+    Modern PHP with strict typing, union types, and named arguments
+  </Card>
+  <Card title="Latte Templating" icon="file-code">
+    Fast, secure template engine with automatic escaping
+  </Card>
+  <Card title="PHP-DI" icon="boxes-stacked">
+    Dependency injection container for clean, testable architecture
+  </Card>
+  <Card title="MySQL / MariaDB" icon="database">
+    Relational database for all persistent data storage
+  </Card>
+  <Card title="PHPMailer" icon="envelope">
+    Email delivery for notifications and password recovery
+  </Card>
+  <Card title="dompdf" icon="file-pdf">
+    HTML-to-PDF generation for official documents
+  </Card>
+</CardGroup>
+
+## Who uses this portal?
+
+The portal has three primary user types:
+
+| Role | Description |
+|------|-------------|
+| **Agremiado** (Member) | Regular union members who access publications, loans, and personal documents |
+| **Líder** (Leader) | Union leaders with elevated access to manage members and content |
+| **Finanzas** (Finance) | Finance staff who manage loan approvals and financial records |
+| **Admin** | System administrators who configure all aspects of the portal |
+
+## Portal sections
+
+The portal is divided into a **public area** and a **member portal**:
+
+### Public area
+
+Accessible to all visitors without authentication:
+
+- `/` — Home page with union news and announcements
+- `/publicaciones/` — Public publications and news
+- `/transparencia.php` — Transparency portal with public disclosures
+- `/acerca.php` — About the union
+- `/contacto.php` — Contact information
+
+### Member portal (`/portal/`)
+
+Requires authentication. Features vary by role:
+
+- `/portal/` — Dashboard with role-specific widgets
+- `/portal/prestamos/` — Loan management
+- `/portal/buzon/` — Internal messaging
+- `/portal/publicaciones/` — Publications management
+- `/portal/usuarios/` — User management (admin)
+- `/portal/repositorios/` — Document repositories
+- `/portal/configuracion/` — System settings

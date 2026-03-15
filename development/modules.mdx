@@ -1,0 +1,341 @@
+---
+title: "Modules"
+description: "How the module system works, the Use Case pattern, all existing modules, and how to create a new module."
+---
+
+## The Module System
+
+Every feature in SIUT-ITSM is packaged as a **module** — a self-contained unit that owns its domain logic, application services, and infrastructure adapters. Modules register their dependencies with the PHP-DI container during bootstrap and are completely independent of each other.
+
+All modules implement `ModuleInterface` and are instantiated in `app/Bootstrap.php`:
+
+```php
+interface ModuleInterface
+{
+    public function register(ContainerBuilder $container): void;
+}
+```
+
+## AbstractModule
+
+Most modules extend `AbstractModule`, which provides a declarative, zero-boilerplate way to register the three standard component types:
+
+```php
+abstract class AbstractModule implements ModuleInterface
+{
+    /** @var array<class-string, class-string> interface => concrete */
+    protected const array REPOSITORIES = [];
+
+    /** @var array<class-string> */
+    protected const array SERVICES = [];
+
+    /** @var array<class-string> */
+    protected const array USE_CASES = [];
+
+    public function register(ContainerBuilder $container): void
+    {
+        $definitions = [];
+
+        foreach (static::SERVICES as $service) {
+            $definitions[$service] = autowire();
+        }
+
+        foreach (static::USE_CASES as $useCase) {
+            $definitions[$useCase] = autowire();
+        }
+
+        foreach (static::REPOSITORIES as $interface => $implementation) {
+            $definitions[$interface] = autowire($implementation);
+        }
+
+        $container->addDefinitions($definitions);
+    }
+}
+```
+
+`autowire()` tells PHP-DI to resolve all constructor dependencies automatically using type-hints. Repository entries additionally bind a domain interface to its concrete PDO implementation.
+
+## Use Case Pattern
+
+Every business operation is encapsulated in a dedicated **use case** class following a consistent structure:
+
+- `final readonly class` — immutable, not extensible
+- Constructor receives dependencies via PHP-DI (repositories, domain services)
+- Single public `execute(…): T` method
+- Throws domain exceptions rather than returning error codes
+
+```php
+final readonly class LoginUseCase
+{
+    public function __construct(
+        private CredentialRepositoryInterface $credentialRepository,
+        private CredentialVerifier $credentialVerifier,
+        private LoginAttemptPolicy $loginAttemptPolicy,
+        private UserContextInterface $userContext,
+        private AuthEventLogger $authEventLogger,
+    ) {}
+
+    /** @throws TooManyAttemptsException */
+    public function execute(
+        string $email,
+        string $password,
+        string $ipAddress,
+        string $userAgent,
+    ): bool {
+        $this->loginAttemptPolicy->ensureNotLocked($email);
+        $credential = $this->credentialRepository->findByEmail($email);
+
+        if (!$this->credentialVerifier->verify($credential, $password)) {
+            $this->authEventLogger->failedLoginAttempt(...);
+            return false;
+        }
+
+        $this->userContext->set(new AuthenticatedUser(...));
+        return true;
+    }
+}
+```
+
+## Existing Modules
+
+<CardGroup cols={2}>
+  <Card title="Auth" icon="lock">
+    Authentication, login/logout, password recovery via magic link, brute-force lockout.
+  </Card>
+  <Card title="User" icon="user">
+    Union member profile management and registration.
+  </Card>
+  <Card title="Publication" icon="newspaper">
+    Create, update, delete, and query publications with file attachments.
+  </Card>
+  <Card title="Loan" icon="hand-holding-dollar">
+    Loan management for union members (domain-only scaffolding, infrastructure pending).
+  </Card>
+  <Card title="Messaging" icon="envelope">
+    Internal messaging domain (scaffolded; no use cases registered yet).
+  </Card>
+  <Card title="Setting" icon="gear">
+    Application-level configuration — currently manages the portal colour scheme.
+  </Card>
+</CardGroup>
+
+### Auth Module
+
+```php
+final class AuthModule extends AbstractModule
+{
+    protected const array REPOSITORIES = [
+        AuthLogRepositoryInterface::class        => PdoAuthLogRepository::class,
+        CredentialRepositoryInterface::class     => PdoCredentialRepository::class,
+        PasswordRecoveryInterface::class         => PdoPasswordRecoveryRepository::class,
+    ];
+
+    protected const array SERVICES = [
+        AuthEventLogger::class,
+        CredentialVerifier::class,
+        LoginAttemptPolicy::class,
+        MagicLinkTokenPolicy::class,
+    ];
+
+    protected const array USE_CASES = [
+        ChangePasswordWithTokenUseCase::class,
+        LoginUseCase::class,
+        LogoutUseCase::class,
+        PasswordResetUseCase::class,
+        RecoverPasswordWithMagicLinkUseCase::class,
+    ];
+}
+```
+
+### User Module
+
+```php
+final class UserModule extends AbstractModule
+{
+    protected const array REPOSITORIES = [
+        UserRepositoryInterface::class => PdoUserRepository::class,
+    ];
+
+    protected const array USE_CASES = [CreateUserUseCase::class];
+}
+```
+
+### Publication Module
+
+```php
+final class PublicationModule extends AbstractModule
+{
+    protected const array REPOSITORIES = [
+        PublicationRepositoryInterface::class => PdoPublicationRepository::class,
+    ];
+
+    protected const array SERVICES = [
+        PublicationAttachmentUploader::class,
+    ];
+
+    protected const array USE_CASES = [
+        CreatePublicationUseCase::class,
+        UpdatePublicationUseCase::class,
+        DeletePublicationUseCase::class,
+        FindPublicationByIdUseCase::class,
+        FindPublicationsByTypeUseCase::class,
+    ];
+}
+```
+
+### Setting Module
+
+```php
+final class SettingModule extends AbstractModule
+{
+    protected const array REPOSITORIES = [
+        SettingRepositoryInterface::class => PdoSettingRepository::class,
+    ];
+
+    protected const array USE_CASES = [
+        GetColorUseCase::class,
+        UpdateColorUseCase::class,
+    ];
+}
+```
+
+### Loan Module
+
+Currently scaffolded directly on `ModuleInterface` with no registered components. Infrastructure implementation is pending.
+
+```php
+class LoanModule implements ModuleInterface
+{
+    public function register(ContainerBuilder $container): void
+    {
+        $container->addDefinitions([]);
+    }
+}
+```
+
+### Messaging Module
+
+Extends `AbstractModule` with all constant arrays empty — domain entities exist but no use cases are registered yet.
+
+```php
+final class MessagingModule extends AbstractModule {}
+```
+
+## Creating a New Module
+
+<Steps>
+  <Step title="Create the module directory">
+    Create `app/Modules/YourFeature/` with the standard sub-directories:
+
+    ```bash
+    mkdir -p app/Modules/YourFeature/{Application/UseCase,Domain/{Entity,Repository},Infrastructure/Persistence}
+    ```
+  </Step>
+  <Step title="Define the domain repository interface">
+    ```php
+    // app/Modules/YourFeature/Domain/Repository/YourFeatureRepositoryInterface.php
+    namespace App\Modules\YourFeature\Domain\Repository;
+
+    interface YourFeatureRepositoryInterface
+    {
+        public function findById(int $id): ?YourEntity;
+        public function save(YourEntity $entity): void;
+    }
+    ```
+  </Step>
+  <Step title="Implement the PDO repository">
+    ```php
+    // app/Modules/YourFeature/Infrastructure/Persistence/PdoYourFeatureRepository.php
+    namespace App\Modules\YourFeature\Infrastructure\Persistence;
+
+    use App\Modules\YourFeature\Domain\Repository\YourFeatureRepositoryInterface;
+
+    final class PdoYourFeatureRepository implements YourFeatureRepositoryInterface
+    {
+        public function __construct(private readonly PDO $pdo) {}
+
+        public function findById(int $id): ?YourEntity { /* … */ }
+        public function save(YourEntity $entity): void { /* … */ }
+    }
+    ```
+  </Step>
+  <Step title="Write a use case">
+    ```php
+    // app/Modules/YourFeature/Application/UseCase/CreateYourFeatureUseCase.php
+    namespace App\Modules\YourFeature\Application\UseCase;
+
+    use App\Modules\YourFeature\Domain\Repository\YourFeatureRepositoryInterface;
+
+    final readonly class CreateYourFeatureUseCase
+    {
+        public function __construct(
+            private YourFeatureRepositoryInterface $repository,
+        ) {}
+
+        public function execute(/* … */): void
+        {
+            // business logic here
+            $this->repository->save(/* … */);
+        }
+    }
+    ```
+  </Step>
+  <Step title="Create the module class">
+    ```php
+    // app/Modules/YourFeature/YourFeatureModule.php
+    namespace App\Modules\YourFeature;
+
+    use App\Modules\AbstractModule;
+    use App\Modules\YourFeature\Application\UseCase\CreateYourFeatureUseCase;
+    use App\Modules\YourFeature\Domain\Repository\YourFeatureRepositoryInterface;
+    use App\Modules\YourFeature\Infrastructure\Persistence\PdoYourFeatureRepository;
+
+    final class YourFeatureModule extends AbstractModule
+    {
+        protected const array REPOSITORIES = [
+            YourFeatureRepositoryInterface::class => PdoYourFeatureRepository::class,
+        ];
+
+        protected const array USE_CASES = [
+            CreateYourFeatureUseCase::class,
+        ];
+    }
+    ```
+  </Step>
+  <Step title="Register the module in Bootstrap">
+    Add your module to the `$modules` array in `app/Bootstrap.php`:
+
+    ```php
+    $modules = [
+        new AuthModule(),
+        new MessagingModule(),
+        new PublicationModule(),
+        new SettingModule(),
+        new UserModule(),
+        new YourFeatureModule(), // ← add here
+    ];
+    ```
+  </Step>
+  <Step title="Create public entry points">
+    Add PHP + Latte files under `public/your-feature/` following the same pattern as existing pages:
+
+    ```php
+    // public/your-feature/index.php
+    use App\Bootstrap;
+    use App\Infrastructure\Templating\RendererInterface;
+    use App\Modules\YourFeature\Application\UseCase\CreateYourFeatureUseCase;
+
+    require_once __DIR__ . '/../../bootstrap.php';
+
+    $container = Bootstrap::buildContainer();
+    $useCase   = $container->get(CreateYourFeatureUseCase::class);
+    $renderer  = $container->get(RendererInterface::class);
+
+    $renderer->render('./index.latte', ['data' => $useCase->execute()]);
+    ```
+  </Step>
+</Steps>
+
+<Note>
+  Clear `tmp/di_cache` and `tmp/di_proxies` after adding a new module so the compiled container is regenerated on the next request in production.
+</Note>

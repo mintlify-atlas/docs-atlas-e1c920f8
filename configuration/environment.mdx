@@ -1,0 +1,201 @@
+---
+title: Environment Variables
+description: Configure the SIUT-ITSM portal through the .env file. All runtime settings — database, mailer, and application behavior — are controlled via environment variables loaded at bootstrap.
+---
+
+## Overview
+
+SIUT-ITSM uses [vlucas/phpdotenv](https://github.com/vlucas/phpdotenv) (v5.6) to load environment variables from a `.env` file located in the project root. The file is loaded once during application bootstrap inside `App\Bootstrap::buildContainer()`:
+
+```php
+$dotenv = Dotenv::createImmutable(dirname(__DIR__));
+$dotenv->safeLoad();
+```
+
+`safeLoad()` silently skips loading if the `.env` file is absent, which allows the application to fall back to variables set directly in the server environment (e.g., via Apache `SetEnv` or a Docker environment block). After loading, the following keys are **required** and will throw a `\Dotenv\Exception\ValidationException` if missing:
+
+```
+DB_HOST, DB_NAME, DB_USER, DB_PASSWORD
+MAILER_HOST, MAILER_USER, MAILER_PASSWORD
+```
+
+Once loaded, variables are accessible through `$_ENV` via the `App\Infrastructure\Env\Environment` class, which wraps `$_ENV` access and preserves the type of the default value provided (e.g., an integer default causes a cast to `int`).
+
+<Warning>
+  Never commit your `.env` file to version control. It contains database credentials and SMTP passwords. Add it to `.gitignore` and restrict file permissions to `640` or `600`.
+</Warning>
+
+## Setup
+
+<Steps>
+  <Step title="Copy the example file">
+    ```bash
+    cp .env.example .env
+    ```
+  </Step>
+
+  <Step title="Edit .env with your values">
+    Open `.env` in a text editor and fill in every variable. The sections below describe each one.
+  </Step>
+
+  <Step title="Restrict file permissions">
+    ```bash
+    chmod 640 .env
+    ```
+
+    On shared hosting or servers with multiple OS users, use `600` to limit read access to the process owner only.
+  </Step>
+</Steps>
+
+## Application Variables
+
+<ParamField path="APP_ENV" type="string">
+  Controls application mode. Accepted values are `dev` and `prod` (default: `prod` when the variable is absent).
+
+  | Value  | Effect |
+  |--------|--------|
+  | `dev`  | Enables Latte template auto-refresh, disables PHP-DI compiled container and proxy caching, sets session cookies to **non-secure** (allows HTTP) |
+  | `prod` | Disables template auto-refresh, enables compiled container (`tmp/di_cache`) and proxy files (`tmp/di_proxies`), enforces **secure** session cookies (HTTPS only) |
+
+  ```ini
+  APP_ENV=dev
+  ```
+</ParamField>
+
+<ParamField path="BASE_URL" type="string">
+  The canonical base URL of the application, without a trailing slash. Used when constructing absolute URLs (e.g., magic links sent in password-recovery emails).
+
+  ```ini
+  BASE_URL=http://localhost
+  # Production example:
+  BASE_URL=https://siutitsm.example.mx
+  ```
+</ParamField>
+
+## Database Variables
+
+See [Database Configuration](/configuration/database) for full details. These variables are all **required**.
+
+<ParamField path="DB_HOST" type="string" required>
+  Hostname or IP address of the MySQL/MariaDB server.
+
+  ```ini
+  DB_HOST=localhost
+  ```
+</ParamField>
+
+<ParamField path="DB_NAME" type="string" required>
+  Name of the database to connect to.
+
+  ```ini
+  DB_NAME=siutitsm
+  ```
+</ParamField>
+
+<ParamField path="DB_USER" type="string" required>
+  MySQL user account used for the PDO connection.
+
+  ```ini
+  DB_USER=siutitsm_user
+  ```
+</ParamField>
+
+<ParamField path="DB_PASSWORD" type="string" required>
+  Password for `DB_USER`.
+
+  <Warning>
+    Do not use the MySQL `root` account for the application. Create a dedicated user with `SELECT`, `INSERT`, `UPDATE`, and `DELETE` grants on the application database only.
+  </Warning>
+
+  ```ini
+  DB_PASSWORD=strong_password_here
+  ```
+</ParamField>
+
+<ParamField path="DB_PORT" type="integer">
+  TCP port the MySQL/MariaDB server listens on. Defaults to `3306` when not set.
+
+  ```ini
+  DB_PORT=3306
+  ```
+</ParamField>
+
+## Mailer Variables
+
+See [Email Configuration](/configuration/email) for full SMTP setup details. `MAILER_HOST`, `MAILER_USER`, and `MAILER_PASSWORD` are **required**.
+
+<ParamField path="MAILER_HOST" type="string" required>
+  Hostname of the SMTP server.
+
+  ```ini
+  MAILER_HOST=smtp.example.com
+  ```
+</ParamField>
+
+<ParamField path="MAILER_USER" type="string" required>
+  SMTP authentication username (usually the sending email address).
+
+  ```ini
+  MAILER_USER=example@mail.com
+  ```
+</ParamField>
+
+<ParamField path="MAILER_PASSWORD" type="string" required>
+  SMTP authentication password.
+
+  <Warning>
+    Use an app-specific password when the SMTP provider supports two-factor authentication (e.g., Gmail, Outlook). Never use your primary account password.
+  </Warning>
+
+  ```ini
+  MAILER_PASSWORD=smtp_app_password
+  ```
+</ParamField>
+
+<ParamField path="MAILER_PORT" type="integer">
+  SMTP port. Defaults to `465` when not set.
+
+  The application automatically selects the encryption type based on this value:
+  - **Port 465** → `SMTPS` (SSL, also called implicit TLS)
+  - **Any other port** → `STARTTLS` (explicit TLS; typically port `587`)
+
+  ```ini
+  MAILER_PORT=465
+  ```
+</ParamField>
+
+<ParamField path="MAILER_FROM_ADDRESS" type="string">
+  The `From:` address that appears on all outgoing emails.
+
+  ```ini
+  MAILER_FROM_ADDRESS=example@mail.com
+  ```
+</ParamField>
+
+<ParamField path="MAILER_FROM_NAME" type="string">
+  The display name used alongside `MAILER_FROM_ADDRESS` in the `From:` header.
+
+  ```ini
+  MAILER_FROM_NAME=SIUTITSM
+  ```
+</ParamField>
+
+<ParamField path="MAILER_ADMIN_NOTIFICATIONS" type="string">
+  Email address that receives system-level administrative notifications.
+
+  ```ini
+  MAILER_ADMIN_NOTIFICATIONS=admin@mail.com
+  ```
+</ParamField>
+
+## Security Recommendations
+
+<Warning>
+  The following practices are required in any production deployment.
+</Warning>
+
+- **Never commit `.env`** — add `.env` to `.gitignore`. The repository already provides `.env.example` as a safe template.
+- **File permissions** — set `.env` to `640` (owner read/write, group read, others none) or `600` (owner only).
+- **Server-level injection** — in production environments, consider setting variables at the web server or container level instead of relying on the `.env` file on disk, reducing the attack surface if directory traversal vulnerabilities are found.
+- **Rotate credentials** — after a suspected compromise, rotate the database password and SMTP app password immediately; both values are the only secrets required to reset.
+- **`APP_ENV` in production** — ensure `APP_ENV` is set to `prod` (or left unset) in production. Running with `APP_ENV=dev` disables the compiled DI container and secure cookie flag.

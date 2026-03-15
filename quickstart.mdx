@@ -1,80 +1,113 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+title: "Quick Start"
+description: "Get the SIUT-ITSM portal running locally in under 5 minutes."
 ---
 
-## Get started in three steps
+## Prerequisites
 
-Get your documentation site running locally and make your first customization.
+Before you begin, make sure you have the following installed:
 
-### Step 1: Set up your local environment
+- **PHP 8.3+** with extensions: `pdo`, `pdo_mysql`, `intl`, `zip`
+- **Composer** (dependency manager for PHP)
+- **MySQL** or **MariaDB** database server
+- **Git**
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+## Get up and running
 
-### Step 2: Deploy your changes
+<Steps>
+  <Step title="Clone the repository">
+    ```bash
+    git clone https://github.com/dualipin/ost-siut-itsm.git
+    cd ost-siut-itsm
+    ```
+  </Step>
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+  <Step title="Install PHP dependencies">
+    ```bash
+    composer install
+    ```
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+    This installs all required packages including Latte, PHP-DI, PHPMailer, dompdf, and others.
+  </Step>
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+  <Step title="Configure environment variables">
+    Copy the example environment file and edit it with your settings:
 
-### Step 3: Go live
+    ```bash
+    cp .env.example .env
+    ```
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+    Edit `.env` with at minimum:
 
-## Next steps
+    ```ini .env
+    DB_HOST=localhost
+    DB_NAME=siut_itsm
+    DB_USER=your_db_user
+    DB_PASSWORD=your_db_password
+    DB_PORT=3306
 
-Now that you have your docs running, explore these key features:
+    APP_ENV=dev
+    BASE_URL=http://localhost:8888
+    ```
+
+    <Note>
+      The `MAILER_*` variables are optional for local development. Email features (password reset, magic link) will not work without them, but the portal itself will load and function.
+    </Note>
+  </Step>
+
+  <Step title="Create and import the database">
+    Create a MySQL database, then import the schema:
+
+    ```bash
+    mysql -u your_db_user -p -e "CREATE DATABASE siut_itsm CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+    mysql -u your_db_user -p siut_itsm < database.sql
+    ```
+
+    Optionally, load sample data:
+
+    ```bash
+    mysql -u your_db_user -p siut_itsm < database.seed.sql
+    ```
+
+    <Tip>
+      The seed file loads catalog data (income types and initial system colors). It does not create any user accounts. You will need to create an admin user directly in the database or through the registration flow.
+    </Tip>
+  </Step>
+
+  <Step title="Start the development server">
+    ```bash
+    composer run servidor
+    ```
+
+    This runs `php -S localhost:8888 -t .` and starts the built-in PHP web server.
+
+    <Warning>
+      The PHP built-in server is for development only. Do not use it in production. See the [Deployment guide](/development/deployment) for production setup.
+    </Warning>
+  </Step>
+
+  <Step title="Open the portal">
+    Visit [http://localhost:8888](http://localhost:8888) in your browser.
+
+    - **Public home page**: `http://localhost:8888`
+    - **Member portal**: `http://localhost:8888/portal/`
+    - **Transparency page**: `http://localhost:8888/transparencia.php`
+  </Step>
+</Steps>
+
+## What's next?
 
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="Full Installation Guide" icon="server" href="/installation">
+    Configure Apache, Nginx, or Docker for a complete setup
+  </Card>
+  <Card title="Environment Configuration" icon="gear" href="/configuration/environment">
+    Explore all available environment variables
+  </Card>
+  <Card title="Authentication" icon="lock" href="/features/authentication">
+    Learn about login, roles, and access control
+  </Card>
+  <Card title="Architecture" icon="building" href="/development/architecture">
+    Understand the module-based architecture
+  </Card>
 </CardGroup>
-
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>

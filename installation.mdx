@@ -1,0 +1,326 @@
+---
+title: 'Installation'
+description: 'Complete installation guide for the SIUT-ITSM portal — system requirements, environment configuration, database setup, web server options, and Docker.'
+---
+
+## System requirements
+
+| Requirement | Minimum version |
+|---|---|
+| PHP | 8.3 |
+| PHP extensions | `pdo`, `pdo_mysql`, `intl`, `zip`, `gd` |
+| Composer | 2.x |
+| MySQL / MariaDB | MySQL 8.0 or MariaDB 10.6+ |
+| Web server | Apache 2.4+ or PHP built-in server (dev only) |
+
+<Note>
+  The `intl` extension is required for locale-aware string formatting. The `zip` extension is used for file archiving and bulk document exports. The `gd` extension is required when running under Docker (installed in the `Dockerfile`).
+</Note>
+
+---
+
+## Step 1 — Get the source code
+
+```bash
+git clone https://github.com/mrtnsnchz/ost-siut-itsm.git
+cd ost-siut-itsm
+```
+
+---
+
+## Step 2 — Install PHP dependencies
+
+```bash
+composer install
+```
+
+For a production deployment, exclude development packages:
+
+```bash
+composer install --no-dev --optimize-autoloader
+```
+
+The following packages are installed:
+
+| Package | Purpose |
+|---|---|
+| `latte/latte` | Templating engine |
+| `phpmailer/phpmailer` | Email notifications and password recovery |
+| `vlucas/phpdotenv` | Environment variable loading |
+| `php-di/php-di` | Dependency injection container |
+| `dompdf/dompdf` | PDF generation |
+| `monolog/monolog` | Application logging |
+| `ramsey/uuid` | UUID generation (e.g., loan folios) |
+| `league/csv` | CSV import for user and address data |
+
+---
+
+## Step 3 — Configure environment variables
+
+Copy the example file:
+
+```bash
+cp .env.example .env
+```
+
+Then edit `.env` with your values. All available variables are documented below.
+
+### Database
+
+```ini
+DB_HOST=localhost
+DB_NAME=database_name
+DB_USER=username
+DB_PASSWORD=password
+DB_PORT=3306
+```
+
+| Variable | Description |
+|---|---|
+| `DB_HOST` | Hostname or IP address of the MySQL/MariaDB server |
+| `DB_NAME` | Name of the database to connect to |
+| `DB_USER` | Database user |
+| `DB_PASSWORD` | Database user password |
+| `DB_PORT` | Database port (default: `3306`) |
+
+### Mailer
+
+```ini
+MAILER_HOST=smtp.example.com
+MAILER_USER=example@mail.com
+MAILER_PASSWORD=password
+MAILER_PORT=465
+MAILER_FROM_ADDRESS=example@mail.com
+MAILER_FROM_NAME=SIUTITSM
+MAILER_ADMIN_NOTIFICATIONS=admin@mail.com
+```
+
+| Variable | Description |
+|---|---|
+| `MAILER_HOST` | SMTP server hostname |
+| `MAILER_USER` | SMTP authentication username |
+| `MAILER_PASSWORD` | SMTP authentication password |
+| `MAILER_PORT` | SMTP port (e.g., `465` for SMTPS, `587` for STARTTLS) |
+| `MAILER_FROM_ADDRESS` | Sender email address for outgoing mail |
+| `MAILER_FROM_NAME` | Display name shown in the From field |
+| `MAILER_ADMIN_NOTIFICATIONS` | Email address that receives admin-level notifications |
+
+### Application
+
+```ini
+APP_ENV=dev
+BASE_URL=http://localhost
+```
+
+| Variable | Description |
+|---|---|
+| `APP_ENV` | Environment mode: `dev` or `prod` |
+| `BASE_URL` | Public base URL of the portal (no trailing slash) |
+
+<Warning>
+  Set `APP_ENV=prod` in production. Development mode may expose verbose error output and disable certain security measures.
+</Warning>
+
+---
+
+## Step 4 — Database setup
+
+Create a database, then import the schema and optionally the seed data.
+
+```bash
+mysql -u your_db_user -p -e "CREATE DATABASE your_database_name CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+```
+
+### Import schema
+
+```bash
+mysql -u your_db_user -p your_database_name < database.sql
+```
+
+`database.sql` creates all tables including: `users`, `user_documents`, `auth_logs`, `password_resets`, `loans`, `cat_income_types`, and others.
+
+### Import seed data (optional)
+
+```bash
+mysql -u your_db_user -p your_database_name < database.seed.sql
+```
+
+`database.seed.sql` populates reference/catalog tables. It includes:
+
+- System colors configuration
+- Income type catalog (nomina, aguinaldo, prima vacacional, bono navideño, etc.)
+
+<Note>
+  The seed file does not create user accounts. To create the first admin user, insert a record directly into the `users` table with `role = 'admin'` and a bcrypt-hashed password.
+</Note>
+
+---
+
+## Step 5 — Web server configuration
+
+<Tabs>
+  <Tab title="PHP built-in server (dev)">
+    Use the Composer script to start the PHP built-in server:
+
+    ```bash
+    composer run servidor
+    ```
+
+    This executes:
+
+    ```bash
+    php -S localhost:8888 -t .
+    ```
+
+    The portal will be available at [http://localhost:8888](http://localhost:8888).
+
+    <Warning>
+      The PHP built-in server is single-threaded and not suitable for production use.
+    </Warning>
+  </Tab>
+
+  <Tab title="Apache">
+    The repository includes an `.htaccess` file that handles routing and blocks access to sensitive files.
+
+    ```apacheconf
+    RewriteEngine On
+
+    RewriteCond %{REQUEST_URI} !^/public/
+    RewriteRule ^(.*)$ public/$1 [L]
+
+
+    <IfModule mod_rewrite.c>
+        RewriteEngine On
+        
+        # Bloquear acceso a archivos sensibles
+        <FilesMatch "\.(latte|env|log|ini)$">
+            Require all denied
+        </FilesMatch>
+
+        # Opcional: Quitar extensión .php de la URL
+        RewriteCond %{REQUEST_FILENAME} !-d
+        RewriteCond %{REQUEST_FILENAME}.php -f
+        RewriteRule ^(.*)$ $1.php [L]
+    </IfModule>
+    ```
+
+    Requirements:
+    - `mod_rewrite` must be enabled (`a2enmod rewrite`)
+    - `AllowOverride All` must be set for the document root directory
+    - Point the Apache `DocumentRoot` to the project root (not `public/`)
+
+    Example virtual host:
+
+    ```apacheconf
+    <VirtualHost *:80>
+        ServerName siut-itsm.local
+        DocumentRoot /var/www/html/ost-siut-itsm
+
+        <Directory /var/www/html/ost-siut-itsm>
+            AllowOverride All
+            Require all granted
+        </Directory>
+    </VirtualHost>
+    ```
+  </Tab>
+</Tabs>
+
+---
+
+## Step 6 — Docker setup
+
+The repository includes a `Dockerfile` and `compose.yaml` for containerized deployments.
+
+### Dockerfile
+
+```dockerfile
+FROM php:8.3-apache
+
+RUN apt-get update && apt-get install -y \
+    libpng-dev \
+    libjpeg-dev \
+    libfreetype6-dev \
+    unzip \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN docker-php-ext-configure gd --with-freetype --with-jpeg \
+    && docker-php-ext-install -j$(nproc) pdo_mysql gd
+
+COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
+
+RUN a2enmod rewrite
+```
+
+The image is based on `php:8.3-apache` and installs: `pdo_mysql`, `gd`, Composer, and enables `mod_rewrite`.
+
+### Docker Compose
+
+The `compose.yaml` defines three services:
+
+| Service | Image | Port |
+|---|---|---|
+| `app` | Built from `Dockerfile` | `8080:80` |
+| `db` | `mysql:8.0` | `3306:3306` |
+| `dbhub` | `bytebase/dbhub` | `8081:8080` |
+
+Build and start all services:
+
+```bash
+docker compose up --build
+```
+
+The application will be available at [http://localhost:8080](http://localhost:8080). DBHub (a database GUI) is accessible at [http://localhost:8081](http://localhost:8081).
+
+The `db` service uses these environment defaults:
+
+```yaml
+environment:
+  MYSQL_ROOT_PASSWORD: root
+  MYSQL_DATABASE: my_db
+```
+
+<Warning>
+  Change the `MYSQL_ROOT_PASSWORD` before deploying to any non-local environment. Update your `.env` file to match the Docker database credentials.
+</Warning>
+
+To import the database schema into the running container:
+
+```bash
+docker compose exec db mysql -uroot -proot my_db < database.sql
+docker compose exec db mysql -uroot -proot my_db < database.seed.sql
+```
+
+---
+
+## Step 7 — Verify the installation
+
+<Steps>
+  <Step title="Check PHP and extensions">
+    ```bash
+    php -v
+    php -m | grep -E 'pdo|intl|zip'
+    ```
+
+    Expected output includes `pdo_mysql`, `intl`, and `zip`.
+  </Step>
+
+  <Step title="Verify Composer dependencies">
+    ```bash
+    composer validate
+    ```
+
+    Should report `./composer.json is valid`.
+  </Step>
+
+  <Step title="Confirm database connection">
+    With the server running, navigate to the portal URL. A successful database connection will render the home page. A connection failure will produce a PDO exception — check your `.env` credentials and confirm the database exists.
+  </Step>
+
+  <Step title="Run the test suite">
+    ```bash
+    vendor/bin/pest
+    ```
+
+    All tests should pass on a correctly configured installation.
+  </Step>
+</Steps>

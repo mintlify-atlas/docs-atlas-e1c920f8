@@ -1,0 +1,283 @@
+---
+title: "Deployment"
+description: "Docker deployment, production environment setup, web server configuration, and a production security checklist."
+---
+
+## Deployment Options
+
+<Tabs>
+  <Tab title="Docker (Compose)">
+    The repository ships with a `Dockerfile` and `compose.yaml` for a fully containerised setup.
+  </Tab>
+  <Tab title="Shared Hosting / FTP">
+    The CI/CD pipeline in `.github/workflows/deploy.yml` deploys via FTP to a traditional shared host after running `composer install --no-dev`.
+  </Tab>
+  <Tab title="Built-in PHP Server">
+    For local development only (not suitable for production):
+
+    ```bash
+    composer run servidor
+    # equivalent to: php -S localhost:8888 -t .
+    ```
+  </Tab>
+</Tabs>
+
+## Docker Deployment
+
+### Dockerfile
+
+The image is based on the official `php:8.3-apache` image:
+
+```dockerfile
+FROM php:8.3-apache
+
+RUN apt-get update && apt-get install -y \
+    libpng-dev \
+    libjpeg-dev \
+    libfreetype6-dev \
+    unzip \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN docker-php-ext-configure gd --with-freetype --with-jpeg \
+    && docker-php-ext-install -j$(nproc) pdo_mysql gd
+
+COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
+
+RUN a2enmod rewrite
+```
+
+PHP extensions installed: `pdo_mysql`, `gd`.
+Apache module enabled: `mod_rewrite` (required for the `.htaccess` URL rewriting rules).
+
+### compose.yaml Services
+
+The Compose file defines three services:
+
+<CardGroup cols={3}>
+  <Card title="app" icon="php">
+    PHP 8.3 + Apache. Builds from the local `Dockerfile`. Mounts the project root to `/var/www/html`. Depends on `db` being healthy.
+  </Card>
+  <Card title="db" icon="database">
+    MySQL 8.0 with `utf8mb4` character set. Exposes port `3306`. Includes a health-check (`mysqladmin ping`) with 10 retries before the app container starts.
+  </Card>
+  <Card title="dbhub" icon="table">
+    [Bytebase DBHub](https://www.bytebase.com/docs/dbhub/overview/) — a database browser accessible on port `8080`. Connects to the `db` service automatically.
+  </Card>
+</CardGroup>
+
+### Starting the stack
+
+<Steps>
+  <Step title="Copy the environment file">
+    ```bash
+    cp .env.example .env
+    ```
+
+    Edit `.env` with real values for `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, and all `MAILER_*` keys.
+  </Step>
+  <Step title="Build and start containers">
+    ```bash
+    docker compose up --build -d
+    ```
+
+    The `app` service starts only after the database health-check passes.
+  </Step>
+  <Step title="Import the database schema">
+    ```bash
+    docker compose exec db mysql -uroot -proot db < database.sql
+    ```
+
+    Optionally seed with sample data:
+
+    ```bash
+    docker compose exec db mysql -uroot -proot db < database.seed.sql
+    ```
+  </Step>
+  <Step title="Verify">
+    The application is served on `http://localhost:8000` (host port mapped to container port 8080 in the alternative Containerfile build).
+
+    DBHub is available on `http://localhost:8080`.
+  </Step>
+</Steps>
+
+### Volumes
+
+| Volume | Purpose |
+|---|---|
+| `db_data` | Persists MySQL data across container restarts |
+| `vendor_data` | Persists Composer vendor directory (Containerfile variant) |
+| `.:/var/www/html:Z` | Live-mounts project files for development |
+
+## FTP / CI Deployment
+
+The GitHub Actions workflow `.github/workflows/deploy.yml` triggers on every push to `main`:
+
+```yaml
+- name: Install Dependencies
+  run: composer install --no-dev --optimize-autoloader --no-interaction --no-progress
+
+- name: Sync files via FTP
+  uses: SamKirkland/FTP-Deploy-Action@v4.3.6
+  with:
+    server: ${{ secrets.FTP_SERVER }}
+    username: ${{ secrets.FTP_USERNAME }}
+    password: ${{ secrets.FTP_PASSWORD }}
+    server-dir: ./${{ secrets.SERVER_DIR }}/
+```
+
+The following paths are **excluded** from the FTP upload automatically:
+
+```
+**/.git*/          .github/        tests/
+node_modules/      *.sql           composer.json
+composer.lock      phpunit.xml     compose.yaml
+Dockerfile         Containerfile   package.json
+.editorconfig      .phpstorm.meta.php
+```
+
+### Required GitHub Secrets
+
+| Secret | Description |
+|---|---|
+| `FTP_SERVER` | Hostname of the FTP server |
+| `FTP_USERNAME` | FTP account username |
+| `FTP_PASSWORD` | FTP account password |
+| `SERVER_DIR` | Remote directory path to deploy into |
+
+## Production Environment Setup
+
+### Environment variables
+
+Copy `.env.example` to `.env` on the server and set all required values:
+
+```bash
+# Database
+DB_HOST=localhost
+DB_NAME=siut_itsm
+DB_USER=siut_user
+DB_PASSWORD=strong-password-here
+DB_PORT=3306
+
+# Mailer (SMTPS on port 465 = SSL; any other port uses STARTTLS)
+MAILER_HOST=smtp.yourhost.com
+MAILER_USER=no-reply@yourhost.com
+MAILER_PASSWORD=smtp-password
+MAILER_PORT=465
+MAILER_FROM_ADDRESS=no-reply@yourhost.com
+MAILER_FROM_NAME=SIUT-ITSM
+MAILER_ADMIN_NOTIFICATIONS=admin@yourhost.com
+
+# Application
+APP_ENV=prod
+BASE_URL=https://yourportal.example.com
+```
+
+<Warning>
+  Never commit `.env` to version control. The `.gitignore` already excludes it, but verify before pushing.
+</Warning>
+
+### PHP-DI container compilation
+
+When `APP_ENV=prod` the container compiles its definitions to `tmp/di_cache` and writes lazy-loading proxies to `tmp/di_proxies` on the first request. Both directories are created automatically, but the web server user must have write permission:
+
+```bash
+mkdir -p tmp/di_cache tmp/di_proxies
+chown -R www-data:www-data tmp/
+```
+
+After each deployment, delete the cache directories so the compiled container is regenerated:
+
+```bash
+rm -rf tmp/di_cache tmp/di_proxies tmp/latte_cache
+```
+
+### Composer optimisations
+
+```bash
+composer install --no-dev --optimize-autoloader
+```
+
+`--optimize-autoloader` generates a classmap, eliminating filesystem lookups on every request.
+
+## Web Server Configuration
+
+<Tabs>
+  <Tab title="Apache">
+    The `.htaccess` in the project root rewrites all requests to `public/` and blocks access to sensitive file extensions:
+
+    ```apacheconf
+    RewriteEngine On
+
+    # Route everything through public/
+    RewriteCond %{REQUEST_URI} !^/public/
+    RewriteRule ^(.*)$ public/$1 [L]
+
+    <IfModule mod_rewrite.c>
+        RewriteEngine On
+
+        # Block .latte, .env, .log, .ini files
+        <FilesMatch "\.(latte|env|log|ini)$">
+            Require all denied
+        </FilesMatch>
+
+        # Optional: strip .php extension from URLs
+        RewriteCond %{REQUEST_FILENAME} !-d
+        RewriteCond %{REQUEST_FILENAME}.php -f
+        RewriteRule ^(.*)$ $1.php [L]
+    </IfModule>
+    ```
+
+    Ensure `AllowOverride All` is set for the document root directory and `mod_rewrite` is enabled.
+  </Tab>
+  <Tab title="Nginx">
+    ```nginx
+    server {
+        listen 80;
+        server_name yourportal.example.com;
+        root /var/www/html/public;
+        index index.php;
+
+        # Block sensitive files
+        location ~* \.(latte|env|log|ini)$ {
+            deny all;
+            return 404;
+        }
+
+        # Route requests to PHP files
+        location / {
+            try_files $uri $uri/ $uri.php?$query_string;
+        }
+
+        location ~ \.php$ {
+            fastcgi_pass unix:/run/php/php8.3-fpm.sock;
+            fastcgi_index index.php;
+            fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+            include fastcgi_params;
+        }
+    }
+    ```
+  </Tab>
+</Tabs>
+
+<Tip>
+  Point the document root to the `public/` subdirectory, not the project root. This keeps `app/`, `config/`, `uploads/`, and `tmp/` inaccessible over HTTP.
+</Tip>
+
+## Production Security Checklist
+
+<Warning>
+  Review every item below before going live.
+</Warning>
+
+- [ ] `APP_ENV` is set to `prod` (enables DI compilation, disables Latte auto-refresh, sets `cookieSecure=true`)
+- [ ] `APP_ENV != dev` — session cookies are sent with the `Secure` flag only over HTTPS
+- [ ] HTTPS is enforced — the `SessionConfig` sets `cookieSecure: true` whenever `APP_ENV !== dev`
+- [ ] `.env` file is not accessible from the web (`.htaccess` blocks `.env` extension; verify with `curl`)
+- [ ] `uploads/` private directory is outside the web root (it is by default — do not move it into `public/`)
+- [ ] `tmp/` directory is writable by the web server user
+- [ ] `logs/` directory is writable by the web server user and not web-accessible
+- [ ] `mod_rewrite` (Apache) or equivalent Nginx rules are active to block `.latte`, `.log`, `.ini` files
+- [ ] Database credentials use a dedicated MySQL user with minimal privileges (no `SUPER`, no `FILE`)
+- [ ] `composer install` was run with `--no-dev` (excludes Pest, Faker, and Minify from the deployment)
+- [ ] `tmp/di_cache`, `tmp/di_proxies`, and `tmp/latte_cache` cleared after each deployment
+- [ ] `database.sql` and `database.seed.sql` are not accessible from the web (`.htaccess` excludes `*.sql`; keep them out of `public/`)

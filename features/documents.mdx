@@ -1,0 +1,99 @@
+---
+title: 'Documents'
+description: 'Repository of union documents, administrative formats, and the bibliographic collection.'
+keywords: ['documents', 'repositorios', 'formatos', 'acervos', 'PDF', 'repository']
+---
+
+The documents area of the portal stores four distinct categories of union records, each in its own repository section. In addition, the portal provides a formats library (Formatos) and a bibliographic collection (Acervos Bibliográficos).
+
+## Document repositories
+
+All four repositories share the same structure: documents are organized first by year, then by month, in collapsible accordions. Each document has a title, a date, optional rich-text content, an optional file attachment, and a public/private flag.
+
+<CardGroup cols={2}>
+  <Card title="Documentos de Gestoría" icon="file-text">
+    Records of union advocacy and administrative proceedings. Path: `/portal/repositorios/documentos-de-gestoria/`
+  </Card>
+  <Card title="Documentos Gremiales" icon="users">
+    Internal union documents such as statutes, regulations, and member agreements. Path: `/portal/repositorios/documentos-gremiales/`
+  </Card>
+  <Card title="Minutas y Acuerdos" icon="clipboard">
+    Minutes of meetings and formal resolutions adopted by the union committee. Path: `/portal/repositorios/minutas-y-acuerdos/`
+  </Card>
+  <Card title="Trámite ante Autoridades" icon="landmark">
+    Documents related to filings and correspondence with government authorities. Path: `/portal/repositorios/tramite-ante-autoridades/`
+  </Card>
+</CardGroup>
+
+## Uploading a document
+
+Only **administradores** and **líderes** can add documents to a repository.
+
+<Steps>
+  <Step title="Open the repository">
+    Navigate to the relevant repository section in the portal sidebar.
+  </Step>
+  <Step title="Open the upload modal">
+    Click **Agregar documento**. A modal form appears.
+  </Step>
+  <Step title="Fill in the document details">
+    - **Título** (required) — the document name shown in the listing.
+    - **Contenido** (optional) — rich-text body written in the Quill editor (bold, italic, underline, links, images, ordered and unordered lists).
+    - **Fecha del documento** (required) — the official date of the document, used for year/month grouping.
+    - **Privado** — tick this checkbox to restrict the document to administrators and líderes only. Agremiados will not see it.
+  </Step>
+  <Step title="Attach a file">
+    Optionally upload a single file attachment. Accepted formats: `.pdf`, `.doc`, `.docx`, `.jpg`, `.png`, `.txt`.
+  </Step>
+  <Step title="Save">
+    Click **Guardar documento**. The document appears immediately in the correct year/month group.
+  </Step>
+</Steps>
+
+<Note>
+  Documents marked **Privado** are hidden from agremiados in the listing. Only the document date controls which accordion group it appears in — the upload date is not used for grouping.
+</Note>
+
+## Viewing and downloading documents
+
+Any authenticated user can browse the repositories. Click **Ver documento** on a card to open the document detail page, which shows the title, date, full rich-text content, and a download link for any attached file.
+
+## Editing and deleting documents
+
+From the detail page, administrators and líderes have access to:
+
+- **Actualizar** — opens an edit form to change the title, content, date, privacy setting, or replace the attached file.
+- **Eliminar** — permanently deletes the document. A confirmation prompt is shown before deletion.
+
+## Formats library (Formatos)
+
+The Formatos section at `/portal/formatos/gestionar.php` stores standard-form templates that members may need to fill out and submit.
+
+| Field | Required | Notes |
+|---|---|---|
+| Título | Yes | Name of the form template |
+| Descripción | Yes | Explanation of the format's purpose |
+| Archivo | Yes | `.pdf`, `.doc`, `.docx`, `.xls`, or `.xlsx` |
+
+Members can browse and download available formats. Administrators and líderes can upload new ones.
+
+## Bibliographic collection (Acervos Bibliográficos)
+
+The Acervos section at `/portal/acervos-bibliograficos/gestionar.php` is a catalogue of reference materials available to members.
+
+| Field | Required | Notes |
+|---|---|---|
+| Título | Yes | Title of the work |
+| Autor | Yes | Author name |
+| Descripción | Yes | Summary or abstract |
+| Tipo | Yes | Category (e.g., libro, artículo, manual) |
+| Archivo | Yes | `.pdf`, `.epub`, `.doc`, `.docx`, `.jpg`, or `.png` |
+
+## PDF generation
+
+The portal generates printable PDFs for several data sets:
+
+- **User directory** — `/portal/usuarios/pdf.php` produces a formatted list of all registered members.
+- **Loan simulation** — `/portal/prestamos/pdf-simulados.php` produces a full amortization schedule from a completed simulation.
+
+Both PDFs are rendered server-side using Latte templates styled for print output and can be downloaded directly from their respective pages.

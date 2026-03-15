@@ -1,0 +1,112 @@
+---
+title: 'User management'
+description: 'User roles, registration, profiles, and the documents each member must submit.'
+keywords: ['users', 'roles', 'agremiado', 'admin', 'profile', 'documents']
+---
+
+User management covers the full lifecycle of a union member's account: creation by an administrator, profile maintenance by the member, and document tracking for compliance purposes.
+
+## Roles
+
+Every user is assigned exactly one role. The role controls which pages and actions are accessible.
+
+| Role | Value | Description |
+|---|---|---|
+| Administrador | `administrador` | Full access. Can create, edit, and deactivate any user. Manages all modules. |
+| Líder | `lider` | Can manage publications, repository documents, and respond to messages and transparency inquiries. |
+| Finanzas | `finanzas` | Access to financial and loan-related views. |
+| Agremiado | `agremiado` | Standard union member. Can view publications, request loans, send messages, and manage their own profile. |
+| No agremiado | `no_agremiado` | Limited access for non-union-member staff registered in the system. |
+
+## Creating a user
+
+Only administrators can register new users.
+
+<Steps>
+  <Step title="Open the registration form">
+    Go to **Portal → Usuarios → Registrar** (`/portal/usuarios/registrar.php`).
+  </Step>
+  <Step title="Fill in personal data">
+    Provide the member's first name(s), surnames, CURP (18-character national ID), date of birth, phone number (10 digits), and address.
+  </Step>
+  <Step title="Fill in work data">
+    Enter the department, job category, IMSS social security number (NSS, 11 digits), salary, and work start date.
+  </Step>
+  <Step title="Set account credentials">
+    Enter the email address, select a role, and set an initial password (minimum 6 characters, confirmed twice). Passwords are stored as bcrypt hashes.
+  </Step>
+  <Step title="Submit">
+    Click **Registrar Usuario**. The account is created and immediately active.
+  </Step>
+</Steps>
+
+<Note>
+  Banking data (bank name, interbank CLABE code, account number) can be added later through the edit form. A user profile is considered **complete** only when both the CURP and the interbank code are on file.
+</Note>
+
+## User listing and search
+
+The user list at `/portal/usuarios/listado.php` shows all registered accounts. The table displays:
+
+- Full name
+- Email
+- Department (as a badge)
+- Role (as a badge)
+- Active/inactive status
+
+Use the **Buscar** text input to filter the list in real time. Results are paginated at 10 rows per page.
+
+From the list you can:
+
+- **View detail** — opens the full user record
+- **Edit** — opens the edit form
+- **Deactivate** — marks the account inactive (requires confirmation)
+
+An administrator can also click **Generar PDF** to download a printable user directory.
+
+## User profile
+
+Any authenticated user can view their own profile at `/portal/perfiles/ver.php`. The profile page shows:
+
+<CardGroup cols={2}>
+  <Card title="Personal data" icon="user">
+    Name, CURP, phone, address, date of birth, and profile photo.
+  </Card>
+  <Card title="Work data" icon="briefcase">
+    Department, job category, work start date, and role within the union system.
+  </Card>
+  <Card title="Contact info" icon="envelope">
+    Registered email address.
+  </Card>
+  <Card title="Documents" icon="folder">
+    Status of each required document (uploaded or pending).
+  </Card>
+</CardGroup>
+
+Clicking **Editar perfil** opens an in-page modal where a member can update their contact details, upload a profile photo, upload required documents, and set a new password.
+
+<Warning>
+  Sensitive data such as CURP, NSS, salary, and banking information can only be changed by an administrator or líder through the admin edit form (`/portal/usuarios/editar.php`).
+</Warning>
+
+## Required documents
+
+Each member must upload the following documents through their profile. The system tracks the upload status of each one.
+
+| Document | Key | Accepted formats |
+|---|---|---|
+| Afiliación | `afiliacion` | PDF, JPG, PNG, WEBP |
+| INE (national ID) | `ine` | PDF, JPG, PNG, WEBP |
+| Comprobante de domicilio | `comprobante_domicilio` | PDF, JPG, PNG, WEBP |
+| CURP | `curp` | PDF, JPG, PNG, WEBP |
+| Comprobante de pago | `comprobante_pago` | PDF, JPG, PNG, WEBP |
+
+Each document can have one of three statuses:
+
+| Status | Description |
+|---|---|
+| `pendiente` | Not yet uploaded or awaiting review |
+| `validado` | Reviewed and accepted by an administrator |
+| `rechazado` | Rejected, with optional observations |
+
+Administrators can view and validate documents through the user detail page (`/portal/usuarios/detalle.php`).

@@ -1,0 +1,209 @@
+---
+title: 'Import data'
+description: 'Bulk-import users from CSV and load postal code address data using the SIUT-ITSM command-line scripts.'
+keywords: ['import', 'CSV', 'bulk', 'users', 'addresses', 'postal codes', 'importar-usuarios', 'importar-direcciones']
+---
+
+SIUT-ITSM ships two CLI scripts for loading data in bulk. Run them from the project root using PHP 8.3.
+
+<CardGroup cols={2}>
+  <Card title="importar-usuarios.php" icon="users">
+    Creates user accounts from a CSV file. Skips rows with duplicate email addresses.
+  </Card>
+  <Card title="importar-direcciones.php" icon="map-pin">
+    Loads the official Mexican postal code catalogue from a SEPOMEX ZIP file into the `localidades` table.
+  </Card>
+</CardGroup>
+
+---
+
+## Importing users
+
+### Command syntax
+
+```bash
+php commands/importar-usuarios.php --path=/path/to/usuarios.csv [--default-password=temporal]
+```
+
+| Option | Required | Description |
+|---|---|---|
+| `--path` | Yes | Absolute or relative path to the CSV file. The file must be readable. |
+| `--default-password` | No | Password assigned to every imported user. Defaults to `temporal`. |
+
+### CSV format
+
+The file must use a header row in the first line. Column names are case-sensitive. Only `nombre` and `apellidos` are required; all other columns are optional — empty cells are stored as `null`.
+
+| Column | Required | Description | Example |
+|---|---|---|---|
+| `nombre` | Yes | First name(s) | `María Elena` |
+| `apellidos` | Yes | Surnames | `Pérez Sánchez` |
+| `email` | No | Email address. If omitted, a synthetic address is generated: `nombre.apellidos.N@import.local` | `mperez@itsm.edu.mx` |
+| `rol` | No | Role value. Must match a valid `RoleEnum` database string. Defaults to `no_agremiado`. | `agremiado` |
+| `curp` | No | 18-character CURP | `PESM800101MDFRRR01` |
+| `fecha_nacimiento` | No | Date of birth. Accepted formats: `d/m/Y`, `d/m/Y H:i`, `Y-m-d`, `Y-m-d H:i:s` | `01/01/1980` |
+| `direccion` | No | Full address string | `Calle 5 de Mayo #10, Macuspana` |
+| `telefono` | No | Phone number | `9121234567` |
+| `categoria` | No | Job category | `Docente` |
+| `departamento` | No | Department | `Sistemas y Computación` |
+| `nss` | No | IMSS social security number | `12345678901` |
+| `fecha_ingreso` | No | Work start date. Same accepted formats as `fecha_nacimiento`. | `15/08/2015` |
+
+<Warning>
+  Salary is always imported as `0.0` and must be updated manually after import through the user edit form or directly in the database.
+</Warning>
+
+### Example CSV file
+
+```csv
+nombre,apellidos,email,rol,curp,fecha_nacimiento,direccion,telefono,categoria,departamento,nss,fecha_ingreso
+Juan,García López,jgarcia@itsm.edu.mx,agremiado,GALJ900215HTCRRN01,15/02/1990,Av. Juárez 45,9121111111,Docente,Sistemas y Computación,12345678901,01/08/2010
+Ana,Martínez Ruiz,,agremiado,,,,,,,,
+Carlos,Hernández,,no_agremiado,,,,,,,,
+```
+
+<Note>
+  UTF-8 encoding is expected. If your source file uses a different encoding, convert it before running the import.
+</Note>
+
+### What the script does
+
+<Steps>
+  <Step title="Parse arguments">
+    Reads `--path` and `--default-password` from the command line. Exits with code `1` if `--path` is missing or the file is not readable.
+  </Step>
+  <Step title="Read the CSV">
+    Uses [league/csv](https://csv.thephpleague.com/) with `setHeaderOffset(0)` to treat row 1 as column names. Iterates all subsequent rows.
+  </Step>
+  <Step title="Process each row">
+    For each record:
+    - Trims and normalizes all string fields. Empty strings become `null`.
+    - Validates that `nombre` and `apellidos` are present; skips the row with an error if either is missing.
+    - Parses dates using `DateTimeImmutable::createFromFormat` against four accepted patterns.
+    - Resolves the role via `RoleEnum::tryFrom(strtolower($rol))`, defaulting to `no_agremiado`.
+    - Generates a fallback email (`nombre.apellidos.rowNumber@import.local`) if `email` is empty.
+  </Step>
+  <Step title="Create the user">
+    Calls `CreateUserUseCase::execute()` with the assembled `CreateUser` DTO. If the email already exists in the database, the use case returns `false` and the row is counted as **omitido**.
+  </Step>
+  <Step title="Print summary">
+    After processing all rows, the script prints a summary:
+
+    ```
+    Resumen de importacion
+    - Importados: 42
+    - Omitidos: 3
+    - Errores: 1
+    ```
+
+    Exits with code `0` if there were no errors, or `1` if any row failed.
+  </Step>
+</Steps>
+
+### Error handling
+
+| Situation | Behavior |
+|---|---|
+| `nombre` or `apellidos` is empty | Row is skipped; error counter increments; message printed to stdout. |
+| Email already in the database | Row is skipped; skipped counter increments. |
+| Invalid field value (e.g. bad date format) | Date is stored as `null`; import continues. |
+| CSV file cannot be read | Script exits immediately with code `1`. |
+| Unexpected exception | Script exits immediately with code `1` and prints the error message. |
+
+---
+
+## Importing address data (postal codes)
+
+### Command syntax
+
+```bash
+php commands/importar-direcciones.php --path=/path/to/CP.zip
+```
+
+| Option | Required | Description |
+|---|---|---|
+| `--path` | Yes | Path to the SEPOMEX ZIP file (`CPdescarga.zip` or equivalent). |
+
+### Source file format
+
+The script expects the official SEPOMEX postal code file, which is available from [correosdemexico.gob.mx](https://www.correosdemexico.gob.mx). The ZIP must contain a file named `CPdescarga.txt`.
+
+The text file is pipe-delimited (`|`), with two header rows to skip. The script reads the following column positions (0-indexed):
+
+| Column index | Field | Stored as |
+|---|---|---|
+| 0 | Código Postal | `cp` |
+| 1 | Colonia | `colonia` |
+| 3 | Localidad | `localidad` |
+| 4 | Estado | `estado` |
+| 5 | Ciudad | `ciudad` |
+
+Rows with fewer than 13 pipe-separated fields are skipped.
+
+### What the script does
+
+<Steps>
+  <Step title="Extract the ZIP">
+    Copies the ZIP to a temporary directory under `sys_get_temp_dir()` and extracts it. The directory is automatically cleaned up on shutdown via `register_shutdown_function`.
+  </Step>
+  <Step title="Prepare the database">
+    Creates the `localidades` table if it does not exist, then truncates it. Performance flags are set on the PDO connection:
+
+    ```sql
+    SET autocommit=0;
+    SET unique_checks=0;
+    SET foreign_key_checks=0;
+    ```
+
+    The `idx_cp` index is dropped before loading to speed up insertion.
+  </Step>
+  <Step title="Build a temporary CSV">
+    Iterates `CPdescarga.txt` line by line using `SplFileObject`, skipping the first two header lines. For each valid row, fields are normalized (ISO-8859-1 → UTF-8, then transliterated to ASCII uppercase using ICU's `Any-Latin; Latin-ASCII; Upper()` transliterator) and written to a temporary CSV file. A progress dot is printed every 10,000 records.
+  </Step>
+  <Step title="Load into the database">
+    Attempts `LOAD DATA LOCAL INFILE` for maximum throughput. If the MySQL server does not have `local_infile` enabled, the script falls back to batch `INSERT` statements using `BATCH_SIZE = 5000` rows per statement.
+  </Step>
+  <Step title="Restore indexes and settings">
+    Adds back the `idx_cp` index on the `cp` column, then restores `autocommit`, `unique_checks`, and `foreign_key_checks` to `1`.
+  </Step>
+</Steps>
+
+### localidades table schema
+
+The script creates the table automatically if it does not exist.
+
+```sql
+CREATE TABLE IF NOT EXISTS localidades (
+    id        INT AUTO_INCREMENT PRIMARY KEY,
+    cp        VARCHAR(10)  NOT NULL,
+    colonia   VARCHAR(255) NOT NULL,
+    localidad VARCHAR(255) NOT NULL,
+    ciudad    VARCHAR(255) NOT NULL,
+    estado    VARCHAR(255) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+```
+
+After import, an index `idx_cp` is added on `cp` for fast lookups during user registration (address autocomplete).
+
+### Error handling
+
+| Situation | Behavior |
+|---|---|
+| ZIP file not found or unreadable | Script exits immediately with usage message. |
+| `CPdescarga.txt` not found inside ZIP | Exception thrown; error printed; cleanup runs. |
+| `LOAD DATA LOCAL INFILE` unavailable | Automatic fallback to batch `INSERT`. |
+| Any other exception | Error printed; MySQL settings restored; temporary directory removed. |
+
+<Note>
+  The import truncates the `localidades` table before loading. Run it only when you want to fully replace the existing address catalogue. Partial updates are not supported.
+</Note>
+
+<Tip>
+  Enable `local_infile` on your MySQL server for faster imports:
+
+  ```sql
+  SET GLOBAL local_infile = 1;
+  ```
+
+  Or add `local_infile=1` to your `my.cnf` under `[mysqld]`. Without it, a 500k-row file that takes seconds with `LOAD DATA` may take several minutes with batch inserts.
+</Tip>

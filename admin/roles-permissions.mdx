@@ -1,0 +1,137 @@
+---
+title: 'Roles and permissions'
+description: 'How the SIUT-ITSM role system works, what each role can access, and how to assign roles to users.'
+keywords: ['roles', 'permissions', 'middleware', 'access control', 'administrador', 'lider', 'finanzas', 'agremiado']
+---
+
+SIUT-ITSM uses a role-based access control (RBAC) model. Every user account has exactly one role stored in the `role` column of the `users` table. Access to portal sections is enforced by PHP middleware at request time.
+
+## Available roles
+
+Roles are defined in `App\Shared\Domain\Enum\RoleEnum` as a PHP 8.3 backed enum.
+
+| Role | Enum value | Database value | Description |
+|---|---|---|---|
+| Administrador | `RoleEnum::Admin` | `administrador` | Full system access. Manages users, settings, publications, and all modules. |
+| Líder | `RoleEnum::Lider` | `lider` | Can manage publications, repository documents, and respond to transparency inquiries. |
+| Finanzas | `RoleEnum::Finanzas` | `finanzas` | Access to financial views and loan management. |
+| Agremiado | `RoleEnum::Agremiado` | `agremiado` | Standard union member. Can view publications, request loans, and manage their own profile. |
+| No agremiado | `RoleEnum::NoAgremiado` | `no_agremiado` | Limited access for non-member staff. Default role assigned during bulk import. |
+
+<Note>
+  The database column default is `no_agremiado`. Any import row with an unrecognized role value also falls back to `no_agremiado`.
+</Note>
+
+## Permissions matrix
+
+| Portal section | Administrador | Líder | Finanzas | Agremiado | No agremiado |
+|---|:---:|:---:|:---:|:---:|:---:|
+| Portal dashboard (`/portal/index.php`) | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Own profile (`/portal/perfiles/ver.php`) | ✓ | ✓ | ✓ | ✓ | ✓ |
+| User listing (`/portal/usuarios/listado.php`) | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Register user (`/portal/usuarios/registrar.php`) | ✓ | — | — | — | — |
+| Edit user (`/portal/usuarios/editar.php`) | ✓ | — | — | — | — |
+| Deactivate user (`/portal/usuarios/desactivar.php`) | ✓ | — | — | — | — |
+| Publications — register (`/portal/publicaciones/registrar.php`) | ✓ | ✓ | — | — | — |
+| Publications — edit/delete | ✓ | ✓ | — | — | — |
+| Publications — view | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Loans — request (`/portal/prestamos/solicitar.php`) | ✓ | — | — | ✓ | — |
+| Loans — active view (`/portal/prestamos/activos.php`) | ✓ | — | ✓ | ✓ | — |
+| Repository documents | ✓ | ✓ | — | ✓ | — |
+| Transparency inquiries | ✓ | ✓ | — | ✓ | — |
+| System settings (`/portal/configuracion/colores.php`) | ✓ | — | — | — | — |
+
+<Warning>
+  Routes that show no role restriction in the PHP source still require the user to be authenticated. Unauthenticated requests are redirected to the login page by `AuthMiddleware`.
+</Warning>
+
+## How middleware enforces access
+
+Access control is split between two middleware classes.
+
+### AuthMiddleware
+
+`App\Http\Middleware\AuthMiddleware` checks that a valid session exists. Pages that require only authentication (without a specific role) call this middleware:
+
+```php
+$runner->runOrRedirect($middleware->auth());
+```
+
+If there is no session, `UnauthorizedException` is thrown and the user is redirected to the login page.
+
+### RoleMiddleware
+
+`App\Http\Middleware\RoleMiddleware` checks that the authenticated user's role matches one of the allowed roles for that page:
+
+```php
+$runner->runOrRedirect(
+    $middleware->role(RoleEnum::Admin, RoleEnum::Lider)
+);
+```
+
+The middleware reads the role from `UserContext`, then runs `in_array` against the list of permitted roles (strict comparison). If the role is not in the list, `ForbiddenException` is thrown and the user sees a **403 Acceso denegado** page.
+
+### MiddlewareFactory
+
+Both middleware classes are created via `App\Http\Middleware\MiddlewareFactory`, which injects the `UserContext` dependency automatically:
+
+```php
+$middleware = $container->get(MiddlewareFactory::class);
+
+// Authentication only
+$runner->runOrRedirect($middleware->auth());
+
+// Role-restricted — accepts one or more RoleEnum values
+$runner->runOrRedirect(
+    $middleware->role(RoleEnum::Admin)
+);
+```
+
+## How to assign a role to a user
+
+<Tabs>
+  <Tab title="Through the portal UI">
+    <Steps>
+      <Step title="Open the user list">
+        Navigate to **Portal → Usuarios → Listado** (`/portal/usuarios/listado.php`).
+      </Step>
+      <Step title="Open the edit form">
+        Click **Editar** next to the user whose role you want to change.
+      </Step>
+      <Step title="Select the new role">
+        In the **Rol** dropdown, choose one of the five available roles. The dropdown is populated from `RoleEnum::cases()`.
+      </Step>
+      <Step title="Save">
+        Click **Guardar cambios**. The new role takes effect on the user's next page load.
+      </Step>
+    </Steps>
+
+    <Note>
+      Only users with the **Administrador** role can access the edit form.
+    </Note>
+  </Tab>
+  <Tab title="During user registration">
+    When creating a new user at `/portal/usuarios/registrar.php`, the **Rol** field is required. If the submitted value does not match a valid `RoleEnum` case, the form returns the error: `El rol seleccionado no es válido.`
+  </Tab>
+  <Tab title="During bulk import">
+    The `commands/importar-usuarios.php` script reads a `rol` column from the CSV. Valid values are the database strings listed in the table above (`administrador`, `lider`, `finanzas`, `agremiado`, `no_agremiado`). Rows with an empty or unrecognized value default to `no_agremiado`.
+
+    See [Import data](/admin/import-data) for the full import workflow.
+  </Tab>
+</Tabs>
+
+## Role hierarchy
+
+There is no formal inheritance between roles — each role is an independent enum case. In practice, access levels follow a privilege ladder:
+
+```
+Administrador  ──▶  Full access to all modules and settings
+Líder          ──▶  Content management (publications, repositories, transparency)
+Finanzas       ──▶  Financial module (loans, active loan tracking)
+Agremiado      ──▶  Member self-service (profile, documents, loan requests)
+No agremiado   ──▶  Read-only portal access
+```
+
+<Tip>
+  When adding a new restricted page, register the middleware call at the top of the PHP controller, before any business logic runs, so the role check fails fast before any database queries execute.
+</Tip>

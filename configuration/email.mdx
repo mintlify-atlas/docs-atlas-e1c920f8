@@ -1,0 +1,283 @@
+---
+title: Email Configuration
+description: Configure PHPMailer and the database-backed mail queue for outgoing email in the SIUT-ITSM portal. Covers SMTP settings, the asynchronous queue architecture, and the cron-based queue processor.
+---
+
+## Overview
+
+SIUT-ITSM uses [PHPMailer](https://github.com/PHPMailer/PHPMailer) (v6.10) for SMTP delivery. Email sending is **asynchronous by default**: when application code sends a message, it is written to the `mail_queue` database table. A separate cron job (`scripts/mail-queue.php`) periodically processes the queue and delivers messages via SMTP.
+
+This two-layer architecture means:
+- Application requests complete immediately without waiting for SMTP.
+- Transient SMTP failures are retried automatically (up to 3 attempts by default).
+- Stale in-progress entries are recovered automatically if a process crashes mid-send.
+
+## SMTP Environment Variables
+
+Set the following in your `.env` file. `MAILER_HOST`, `MAILER_USER`, and `MAILER_PASSWORD` are **required**.
+
+<ParamField path="MAILER_HOST" type="string" required>
+  Hostname of the outgoing SMTP server.
+
+  ```ini
+  MAILER_HOST=smtp.example.com
+  ```
+</ParamField>
+
+<ParamField path="MAILER_USER" type="string" required>
+  SMTP authentication username. This is typically the sending email address.
+
+  ```ini
+  MAILER_USER=example@mail.com
+  ```
+</ParamField>
+
+<ParamField path="MAILER_PASSWORD" type="string" required>
+  SMTP authentication password.
+
+  <Warning>
+    Use an app-specific password if your SMTP provider supports MFA (e.g., Gmail, Outlook). Do not use your primary account password.
+  </Warning>
+
+  ```ini
+  MAILER_PASSWORD=smtp_app_password
+  ```
+</ParamField>
+
+<ParamField path="MAILER_PORT" type="integer">
+  SMTP port. Defaults to `465` when not set. The PHPMailer instance selects the encryption mode automatically:
+
+  - **`465`** → `PHPMailer::ENCRYPTION_SMTPS` (implicit SSL/TLS)
+  - **Any other value** → `PHPMailer::ENCRYPTION_STARTTLS` (explicit TLS, typically port `587`)
+
+  ```ini
+  MAILER_PORT=465
+  ```
+</ParamField>
+
+<ParamField path="MAILER_FROM_ADDRESS" type="string">
+  The email address that appears in the `From:` header of every outgoing message.
+
+  ```ini
+  MAILER_FROM_ADDRESS=example@mail.com
+  ```
+</ParamField>
+
+<ParamField path="MAILER_FROM_NAME" type="string">
+  The display name shown alongside `MAILER_FROM_ADDRESS`.
+
+  ```ini
+  MAILER_FROM_NAME=SIUTITSM
+  ```
+</ParamField>
+
+<ParamField path="MAILER_ADMIN_NOTIFICATIONS" type="string">
+  Recipient address for system-level administrative notifications.
+
+  ```ini
+  MAILER_ADMIN_NOTIFICATIONS=admin@mail.com
+  ```
+</ParamField>
+
+## PHPMailer Initialization
+
+The `PHPMailer` instance is configured inside `config/definitions.php`:
+
+```php
+PHPMailer::class => function (AppConfig $config) {
+    $mail = new PHPMailer(true); // exceptions enabled
+    $mail->CharSet  = 'UTF-8';
+    $mail->isSMTP();
+    $mail->Host     = $config->mailer->host;
+    $mail->SMTPAuth = true;
+    $mail->Username = $config->mailer->user;
+    $mail->Password = $config->mailer->password;
+
+    if ($config->mailer->port === 465) {
+        $mail->SMTPSecure = PHPMailer::ENCRYPTION_SMTPS;
+    } else {
+        $mail->SMTPSecure = PHPMailer::ENCRYPTION_STARTTLS;
+    }
+
+    $mail->Port          = $config->mailer->port;
+    $mail->Timeout       = 30;    // explicit SMTP timeout in seconds
+    $mail->SMTPKeepAlive = false; // reconnect for each email
+
+    return $mail;
+},
+```
+
+Key settings:
+- `PHPMailer(true)` — enables exceptions on failure instead of returning `false`.
+- `SMTPKeepAlive = false` — the SMTP connection is closed after each send, preventing stale connection issues in the queue processor.
+- `Timeout = 30` — prevents queue processor worker from hanging indefinitely on an unresponsive SMTP server.
+
+## Mail Architecture
+
+There are two implementations of `App\Infrastructure\Mail\MailerInterface`:
+
+| Class | Behavior |
+|-------|----------|
+| `DatabaseMailQueue` | Writes messages to the `mail_queue` table (used at runtime) |
+| `EmailService` | Sends directly via PHPMailer (used by the queue processor) |
+
+In the DI container, `MailerInterface` resolves to `DatabaseMailQueue`. Application code calls `$mailer->send()`, which enqueues the message. The queue processor then uses `EmailService` to perform the actual SMTP delivery.
+
+### Enqueueing a Message
+
+When `DatabaseMailQueue::send()` is called, each valid recipient address gets its own row in `mail_queue` with `status = 'pending'`:
+
+```php
+$stmt = $this->pdo->prepare(
+    "insert into mail_queue (recipient, subject, body, alt_body, status)
+     values (:recipient, :subject, :body, :alt_body, 'pending')"
+);
+```
+
+Addresses are validated with `FILTER_VALIDATE_EMAIL` before insertion. Passing no valid addresses throws `\InvalidArgumentException`.
+
+## Emails Sent by the Application
+
+### Password Recovery (Magic Link)
+
+Triggered by the password recovery flow in `App\Modules\Auth`. The `PasswordRecoveryMailer` renders the Latte template at `templates/emails/reset-password.latte` and sends the result via `MailerInterface`:
+
+```php
+public function sendMagicLink(string $email, string $magicLink): void
+{
+    $subject = "Recuperación de contraseña";
+    $body    = $this->renderer->renderToString(
+        $this->templateBasePath . '/templates/emails/reset-password.latte',
+        ['link' => $magicLink, 'year' => date('Y')],
+    );
+    $altBody = "Abre este enlace para recuperar tu contraseña: {$magicLink}";
+
+    $this->mailer->send([$email], $subject, $body, $altBody);
+}
+```
+
+The email includes an HTML body (from the Latte template) and a plain-text fallback in `$altBody`.
+
+## Queue Processor
+
+### How It Works
+
+The `MailQueueProcessor` is designed to be called from a cron job. Each run:
+
+1. **Releases stale locks** — any row stuck in `sending` status for more than 10 minutes has its lock cleared and is reset to `pending`. This recovers from crashed processes.
+2. **Claims a batch** — up to 10 `pending` rows are atomically transitioned to `sending`, stamped with a unique `lock_token` (a 16-byte random hex string) and the current timestamp.
+3. **Sends each email** — calls `EmailService::send()` (direct SMTP) for each claimed row.
+4. **Marks results** — successful deliveries are set to `sent`; failures increment `attempts` and either requeue as `pending` or permanently mark as `failed` once `max_attempts` is reached.
+
+```php
+$result = $processor->process(
+    batchSize: 10,           // emails per run
+    defaultMaxAttempts: 3,   // retries before marking failed
+    lockTimeoutMinutes: 10,  // stale lock threshold
+);
+// Returns: ['released_locks' => int, 'claimed' => int, 'sent' => int, 'failed' => int]
+```
+
+### Cron Setup
+
+The queue processor script is `scripts/mail-queue.php`. Register it as a crontab entry to run every 5 minutes:
+
+```bash
+crontab -e
+```
+
+```
+*/5 * * * * php /var/www/siutitsm/scripts/mail-queue.php >> /var/www/siutitsm/logs/mail-queue.log 2>&1
+```
+
+<Note>
+  Replace `/var/www/siutitsm/` with the actual absolute path to your project root. The script bootstraps the full DI container, so it requires the same environment variables as the web application.
+</Note>
+
+The script exits with code `0` on success and `1` on a fatal error, making it compatible with monitoring tools that check exit codes.
+
+## Common SMTP Provider Settings
+
+<Tabs>
+  <Tab title="Port 465 (SMTPS)">
+    Use when your provider requires implicit SSL on port 465:
+
+    ```ini
+    MAILER_HOST=smtp.example.com
+    MAILER_PORT=465
+    MAILER_USER=example@mail.com
+    MAILER_PASSWORD=app_password
+    MAILER_FROM_ADDRESS=example@mail.com
+    MAILER_FROM_NAME=SIUTITSM
+    ```
+  </Tab>
+
+  <Tab title="Port 587 (STARTTLS)">
+    Use when your provider uses STARTTLS on port 587 (common with Google Workspace, Brevo, Mailgun relay):
+
+    ```ini
+    MAILER_HOST=smtp-relay.example.com
+    MAILER_PORT=587
+    MAILER_USER=example@mail.com
+    MAILER_PASSWORD=app_password
+    MAILER_FROM_ADDRESS=example@mail.com
+    MAILER_FROM_NAME=SIUTITSM
+    ```
+  </Tab>
+</Tabs>
+
+## Testing Email Configuration
+
+<Steps>
+  <Step title="Verify SMTP connectivity">
+    Before starting the application, confirm that the PHP process can reach the SMTP host:
+
+    ```bash
+    telnet smtp.example.com 465
+    # Or for port 587:
+    telnet smtp.example.com 587
+    ```
+
+    A successful TCP connection returns a `220` banner from the SMTP server.
+  </Step>
+
+  <Step title="Trigger a password recovery email">
+    Use the password recovery form in the application to enqueue a real test message. Check the `mail_queue` table to confirm a row with `status = 'pending'` was inserted:
+
+    ```sql
+    SELECT id, recipient, subject, status, attempts, created_at
+    FROM mail_queue
+    ORDER BY created_at DESC
+    LIMIT 5;
+    ```
+  </Step>
+
+  <Step title="Run the queue processor manually">
+    Execute the cron script from the command line to attempt immediate delivery:
+
+    ```bash
+    php scripts/mail-queue.php
+    ```
+
+    On success, the row's `status` changes to `sent`. On failure, check the `last_error` column:
+
+    ```sql
+    SELECT id, recipient, status, attempts, last_error
+    FROM mail_queue
+    WHERE status IN ('failed', 'pending')
+    ORDER BY created_at DESC;
+    ```
+  </Step>
+
+  <Step title="Check application logs">
+    The queue processor logs warnings and errors to `logs/app.log` via Monolog. Inspect the log for SMTP error messages:
+
+    ```bash
+    tail -f logs/app.log
+    ```
+  </Step>
+</Steps>
+
+<Tip>
+  During local development, consider using [Mailpit](https://github.com/axllent/mailpit) or [Mailtrap](https://mailtrap.io) as a local SMTP sink. Both accept any credentials and capture outgoing messages without delivering them, making it safe to test the full email flow.
+</Tip>

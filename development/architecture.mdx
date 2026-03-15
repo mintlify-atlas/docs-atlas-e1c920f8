@@ -1,0 +1,218 @@
+---
+title: "Architecture"
+description: "Overview of the SIUT-ITSM application architecture, layers, request lifecycle, and dependency injection setup."
+---
+
+## Overview
+
+SIUT-ITSM follows a **module-based, layered architecture** built on PHP 8.3. The application is organised around self-contained feature modules, each owning its domain logic, use cases, infrastructure adapters, and HTTP entry points. A shared PHP-DI container wires everything together at boot time.
+
+```
+siut-itsm/
+├── app/                  # Application source code
+│   ├── Bootstrap.php     # Container bootstrap entry point
+│   ├── Http/             # HTTP layer (middleware, request, response)
+│   ├── Infrastructure/   # Cross-cutting adapters (DB, mail, session, …)
+│   ├── Modules/          # Feature modules (Auth, User, Publication, …)
+│   └── Shared/           # Cross-module value objects, enums, utilities
+├── config/               # Container definitions and settings
+│   ├── definitions.php   # Service bindings (PDO, Latte, PHPMailer, …)
+│   └── settings.php      # AppConfig built from environment variables
+├── public/               # Web root – PHP pages + Latte templates
+├── templates/            # Shared Latte layout files
+├── commands/             # CLI scripts (minification, seeding, …)
+├── tests/                # Pest test suites
+├── uploads/              # Private uploaded files (outside web root)
+└── tmp/                  # Runtime caches (Latte, DI proxies)
+```
+
+## Layers
+
+<CardGroup cols={2}>
+  <Card title="Domain" icon="circle-nodes">
+    Pure business logic: entities, value objects, enums, domain services, and repository interfaces. No framework dependencies. Lives in `app/Modules/{Module}/Domain/`.
+  </Card>
+  <Card title="Application (Use Cases)" icon="arrows-rotate">
+    Orchestrates domain objects to fulfil a single business operation. Each use case is a `final readonly` class injected with its dependencies. Lives in `app/Modules/{Module}/Application/UseCase/`.
+  </Card>
+  <Card title="Infrastructure" icon="server">
+    Concrete adapters for external concerns: PDO repositories, PHPMailer, Latte renderer, PHP sessions, file uploads. Lives in `app/Modules/{Module}/Infrastructure/` and `app/Infrastructure/`.
+  </Card>
+  <Card title="HTTP" icon="globe">
+    Thin PHP page files under `public/` that build the container, resolve dependencies, and delegate to use cases. Middleware classes in `app/Http/Middleware/` guard routes.
+  </Card>
+</CardGroup>
+
+## Dependency Injection with PHP-DI
+
+The container is assembled once per request inside `App\Bootstrap::buildContainer()`. The process has three stages:
+
+<Steps>
+  <Step title="Load environment variables">
+    `vlucas/phpdotenv` reads `.env` and validates required keys (`DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `MAILER_HOST`, `MAILER_USER`, `MAILER_PASSWORD`).
+
+    ```php
+    $dotenv = Dotenv::createImmutable(dirname(__DIR__));
+    $dotenv->safeLoad();
+    $dotenv->required(['DB_HOST', 'DB_NAME', 'DB_USER', 'DB_PASSWORD', ...]);
+    ```
+  </Step>
+  <Step title="Register module definitions">
+    Each module's `register()` method adds its own repository bindings, services, and use cases to the `ContainerBuilder`.
+
+    ```php
+    $modules = [
+        new AuthModule(),
+        new MessagingModule(),
+        new PublicationModule(),
+        new SettingModule(),
+        new UserModule(),
+    ];
+
+    foreach ($modules as $module) {
+        $module->register($builder);
+    }
+    ```
+  </Step>
+  <Step title="Load shared configuration">
+    `config/settings.php` builds the typed `AppConfig` object from environment variables. `config/definitions.php` binds infrastructure services (PDO, Latte `Engine`, PHPMailer, Dompdf, Monolog, session, mailer queue, etc.).
+
+    ```php
+    foreach (['settings', 'definitions'] as $config) {
+        $loader = require dirname(__DIR__) . "/config/{$config}.php";
+        $loader($builder);
+    }
+    ```
+  </Step>
+</Steps>
+
+### Production optimisations
+
+When `APP_ENV` is anything other than `dev`, PHP-DI compiles the container and writes lazy-loading proxies to disk:
+
+```php
+if (!$isDev) {
+    $builder->enableCompilation(dirname(__DIR__) . '/tmp/di_cache');
+    $builder->writeProxiesToFile(true, dirname(__DIR__) . '/tmp/di_proxies');
+}
+```
+
+Delete `tmp/di_cache` and `tmp/di_proxies` whenever you deploy new code so the container is regenerated.
+
+### AppConfig
+
+All application settings flow through a single immutable value object:
+
+```php
+final readonly class AppConfig
+{
+    public function __construct(
+        public bool   $isDev,
+        public string $baseUrl,
+        public DatabaseConfig  $database,
+        public MailerConfig    $mailer,
+        public UploadConfig    $upload,
+        public SessionConfig   $session,
+    ) {}
+}
+```
+
+It is built in `config/settings.php` and can be injected anywhere via PHP-DI autowiring.
+
+## Request Lifecycle
+
+```
+HTTP request
+    │
+    ▼
+public/{page}.php          ← web root; each page is its own entry point
+    │  require bootstrap.php (Composer autoload)
+    │  Bootstrap::buildContainer()
+    │
+    ▼
+MiddlewareRunner            ← optional: AuthMiddleware / RoleMiddleware
+    │  execute() → throws UnauthorizedException / ForbiddenException
+    │  on exception → Redirector::to('/cuentas/login.php')->send()
+    │
+    ▼
+FormRequest / JsonRequest   ← wraps $_POST, $_GET, $_FILES
+    │
+    ▼
+UseCase::execute(…)         ← single business operation, injected by DI
+    │  reads/writes via Repository interfaces
+    │  may throw domain exceptions
+    │
+    ▼
+RendererInterface::render() ← LatteRenderer wraps Latte\Engine
+    │  injects $authUser automatically from UserProviderInterface
+    │
+    ▼
+Latte template (.latte)     ← HTML response sent to browser
+```
+
+For POST handlers the typical pattern is: validate → execute use case → redirect (PRG pattern). For GET pages: resolve data → render template.
+
+## Templating with Latte
+
+Templates use [Latte 3](https://latte.nette.org/) and live alongside their PHP controller files (e.g., `public/cuentas/login.latte` next to `login.php`). Shared layouts are in `templates/`.
+
+The `LatteRenderer` automatically injects the current authenticated user into every template:
+
+```php
+if (!array_key_exists('authUser', $params)) {
+    $params['authUser'] = $this->userProvider->get(); // AuthenticatedUser|null
+}
+```
+
+Two custom Latte functions are registered via `LatteExtension`:
+
+| Function | Description |
+|---|---|
+| `url(path, params)` | Builds an absolute URL using `BASE_URL` |
+| `upload(path)` | Resolves a public URL for a user-uploaded file |
+
+In development (`APP_ENV=dev`) Latte re-compiles templates on every request. In production, compiled bytecode is cached in `tmp/latte_cache`.
+
+## Middleware
+
+Two middleware classes protect routes:
+
+```php
+// Require authenticated session
+$runner->runOrRedirect(new AuthMiddleware($context));
+
+// Require specific role(s)
+$runner->runOrRedirect(
+    new RoleMiddleware($context, RoleEnum::Admin, RoleEnum::Lider)
+);
+```
+
+`MiddlewareRunner::runOrRedirect()` catches `UnauthorizedException` (redirect to login with `?redirect=` back-link) and `ForbiddenException` (redirect to `/portal/acceso-denegado.php`).
+
+Available roles are defined in `App\Shared\Domain\Enum\RoleEnum`:
+
+| Case | Value |
+|---|---|
+| `Lider` | `lider` |
+| `Admin` | `administrador` |
+| `Agremiado` | `agremiado` |
+| `NoAgremiado` | `no_agremiado` |
+| `Finanzas` | `finanzas` |
+
+## Directory Structure Reference
+
+| Path | Purpose |
+|---|---|
+| `app/Bootstrap.php` | Assembles the DI container |
+| `app/Http/` | Middleware, request/response helpers, HTTP exceptions |
+| `app/Infrastructure/` | Adapters: Config, Env, Mail, Persistence, Security, Session, Templating, Upload |
+| `app/Modules/` | Feature modules (one subdirectory per module) |
+| `app/Shared/` | Cross-module: `AuthenticatedUser`, `RoleEnum`, `UserContext`, utilities |
+| `config/` | PHP-DI container configuration files |
+| `public/` | Web root — PHP entry points + Latte templates |
+| `templates/` | Shared Latte layout and partial files |
+| `commands/` | CLI utility scripts |
+| `tests/` | Pest unit and feature tests |
+| `tmp/` | Runtime caches (Latte bytecode, compiled DI container) |
+| `uploads/` | Private user file uploads (not web-accessible) |
+| `logs/` | Application log files written by Monolog |

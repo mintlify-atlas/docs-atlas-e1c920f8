@@ -1,0 +1,85 @@
+---
+title: 'Publications'
+description: 'Create and manage union news, alerts, management updates, and contracts for members.'
+keywords: ['publications', 'avisos', 'noticias', 'gestiones', 'contratos', 'attachments']
+---
+
+The publications module lets administrators and líderes communicate with agremiados through four content types: alerts (avisos), news (noticias), management updates (gestiones), and contracts (contratos). All types share the same editor and attachment system.
+
+## Publication types
+
+| Type | Value | Description |
+|---|---|---|
+| Aviso | `aviso` | Urgent notices and important announcements for all members. |
+| Noticia | `noticia` | General union news and updates. |
+| Gestión | `gestion` | Reports on union committee activities, negotiations, and procedures. |
+| Contrato | `contratos` | Contracts, agreements, and legal documents published by the union. |
+
+Each type has its own listing page within the portal:
+
+- `/portal/publicaciones/avisos.php`
+- `/portal/publicaciones/noticias.php`
+- `/portal/publicaciones/gestiones.php`
+- `/portal/publicaciones/contratos.php`
+
+## Creating a publication
+
+<Steps>
+  <Step title="Open the registration form">
+    Navigate to `/portal/publicaciones/registrar.php`. Roles **administrador** and **líder** can access this page.
+  </Step>
+  <Step title="Fill in the header fields">
+    - **Título** (required, max 100 characters) — shown in listings and as the page heading.
+    - **Tipo** (required) — select one of the four types above.
+    - **Resumen** (optional, max 255 characters) — a short summary shown in card listings.
+    - **Expiración** (optional) — a date after which the publication is considered expired.
+  </Step>
+  <Step title="Add a thumbnail">
+    Upload an optional cover image (JPG, JPEG, PNG, GIF, or WEBP). This image appears at the top of listing cards.
+  </Step>
+  <Step title="Add attachments">
+    Upload one or more files. Images are shown in an inline carousel; other file types (PDF, Word, Excel, PowerPoint, TXT, CSV, ZIP) appear in a downloadable list. Click **Agregar archivo** to add additional slots.
+  </Step>
+  <Step title="Write the content">
+    Use the rich-text editor (Quill) to compose the full body. Supported formatting: headings (H1–H3), bold, italic, underline, strikethrough, ordered and unordered lists, blockquote, code block, and links.
+  </Step>
+  <Step title="Publish">
+    Click **Registrar publicación**. The publication is immediately visible to all authenticated users.
+  </Step>
+</Steps>
+
+## Editing a publication
+
+Open any publication's detail view and click **Editar**. The edit form (`/portal/publicaciones/editar.php`) is identical to the creation form with two additions:
+
+- **Current thumbnail** — shows the existing cover image; upload a new file to replace it.
+- **Current attachments** — lists all existing attachments with checkboxes. Tick the checkbox next to any file and save to delete it. New attachments can be added at the same time.
+
+## Deleting a publication
+
+Deletion is available from the detail view. The action requires confirmation and permanently removes the publication and all its attachments.
+
+## Viewing publications
+
+<Tabs>
+  <Tab title="Agremiado view">
+    Members browse publications on the listing pages. Each card shows the cover image (if present), publication date, title, and a truncated summary. Clicking **Ver publicación** opens the full content with the body, image carousel, and downloadable attachments.
+  </Tab>
+  <Tab title="Admin / Líder view">
+    In addition to reading content, administrators and líderes see **Edit** and **Delete** actions on each publication's detail view.
+  </Tab>
+</Tabs>
+
+## Expiration
+
+Publications with an expiration date are automatically marked as expired once that date passes. The `isExpired()` check is available server-side so views can hide or flag outdated content.
+
+## Attachments summary
+
+| Attachment type | Value | Behavior in the UI |
+|---|---|---|
+| Image | `image` | Displayed in an inline image carousel on the publication page. |
+| Document | `document` | Listed as a downloadable link with a paperclip icon. |
+
+Accepted image formats: `.jpg`, `.jpeg`, `.png`, `.gif`, `.webp`  
+Accepted document formats: `.pdf`, `.doc`, `.docx`, `.xls`, `.xlsx`, `.ppt`, `.pptx`, `.txt`, `.csv`, `.zip`

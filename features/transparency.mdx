@@ -1,0 +1,73 @@
+---
+title: 'Transparency'
+description: 'The public transparency portal and the internal management of transparency inquiries.'
+keywords: ['transparency', 'transparencia', 'public', 'ITAIP', 'plataforma nacional', 'dudas']
+---
+
+The transparency module serves two purposes: a public-facing page listing normative links and contact information, and an internal management view for tracking and responding to citizen inquiries submitted through that page.
+
+## Public transparency page
+
+The public page at `/transparencia.php` is accessible to anyone — no login required.
+
+It contains:
+
+- **Vínculos Normativos** — links and references to the applicable transparency regulations.
+- **Logos and external links** to the official transparency platforms:
+  - ITAIP (Instituto de Transparencia, Acceso a la Información y Protección de Datos Personales del Estado de Tabasco) — `http://www.itaip.org.mx/site/`
+  - Plataforma Nacional de Transparencia — `https://www.plataformadetransparencia.org.mx/`
+- **Contacto para Consultas** — the union's email (`Sindicato_SIUTITSM@outlook.com`) and phone number (`936 106 61 69`) for transparency-related questions.
+
+<Note>
+  This page requires no authentication and is intended for the general public and any person exercising their right to information.
+</Note>
+
+## Submitting a transparency inquiry
+
+Visitors who have a question related to transparency can use the **buzón de transparencia** message type. When submitted, these inquiries are tagged as `transparencia_duda` (see [Messaging](/features/messaging)) and routed to the internal management view.
+
+## Internal transparency management
+
+Authenticated users with the **administrador** or **líder** role can access the inquiries dashboard at `/portal/transparencia/dudas.php`.
+
+### Browsing inquiries
+
+The dashboard shows a table of all submitted transparency inquiries with the following columns:
+
+| Column | Description |
+|---|---|
+| Nombre | Name of the person who submitted the inquiry |
+| Fecha | Date and time of submission |
+| Correo | Email address for follow-up |
+| Duda | Truncated preview of the inquiry text |
+
+The table supports real-time filtering by:
+
+- **Desde / Hasta** — date range filter
+- **Nombre** — partial name match
+- **Duda** — keyword search within the inquiry text
+
+Results are paginated at 10 rows per page.
+
+### Responding to an inquiry
+
+<Steps>
+  <Step title="Open the inquiry detail">
+    Click **Ver Detalles** on any row. This opens `/portal/transparencia/dudas-detalles.php?id={id}`.
+  </Step>
+  <Step title="Review the inquiry">
+    The detail page shows the submitter's name, email, date, and full inquiry text. Previous responses (if any) are listed below.
+  </Step>
+  <Step title="Write a response">
+    Enter your reply in the **Agregar respuesta** text area and click **Enviar respuesta**.
+  </Step>
+  <Step title="Return to the list">
+    Click **Regresar a la lista de dudas** to go back to the dashboard.
+  </Step>
+</Steps>
+
+Multiple responses can be added to the same inquiry over time. All responses are displayed chronologically with their timestamps.
+
+<Tip>
+  Transparency inquiries and their responses are separate from general buzón messages. They are managed through the dedicated `/portal/transparencia/` section, not the main buzón.
+</Tip>

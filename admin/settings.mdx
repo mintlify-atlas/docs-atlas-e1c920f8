@@ -1,0 +1,101 @@
+---
+title: 'System settings'
+description: 'How to configure the SIUT-ITSM portal appearance through the color settings panel.'
+keywords: ['settings', 'configuration', 'colors', 'theme', 'system_colors', 'colores']
+---
+
+The **Configuración** section of the portal lets an administrator customize the visual theme of the portal. Settings are persisted in the `system_colors` database table and applied globally to every page on the next request.
+
+## Accessing the settings panel
+
+Navigate to **Portal → Configuración → Colores** (`/portal/configuracion/colores.php`).
+
+<Warning>
+  Only authenticated users can access the configuration section. Access is enforced by `AuthMiddleware`. The route does not currently restrict by role, so any authenticated user who navigates directly to the URL can submit the form.
+</Warning>
+
+## Color settings
+
+The color panel configures all Bootstrap CSS custom properties used across the portal. Each color maps directly to a Bootstrap 5 CSS variable.
+
+| Field label | Form field name | CSS variable | Default value |
+|---|---|---|---|
+| Primario | `primario` | `--bs-primary` | `#611232` |
+| Secundario | `secundario` | `--bs-secondary` | `#a57f2c` |
+| Éxito | `exito` | `--bs-success` | `#38b44a` |
+| Info | `info` | `--bs-info` | `#17a2b8` |
+| Advertencia | `advertencia` | `--bs-warning` | `#efb73e` |
+| Peligro | `peligro` | `--bs-danger` | `#df382c` |
+| Claro | `claro` | `--bs-light` | `#e9ecef` |
+| Oscuro | `oscuro` | `--bs-dark` | `#002f2a` |
+| Blanco | `blanco` | `--bs-white` | `#ffffff` |
+| Texto (cuerpo) | `cuerpo` | `--bs-body-color` | `#212529` |
+| Fondo de cuerpo | `fondo_cuerpo` | `--bs-body-bg` | `#f8f9fa` |
+
+<Note>
+  The defaults listed above are the values stored in the `system_colors` table schema. If no row exists yet, the application falls back to Bootstrap's own defaults (`#0d6efd` for primary, `#6c757d` for secondary, etc.) as defined in `GetColorUseCase`.
+</Note>
+
+## How to update the color theme
+
+<Steps>
+  <Step title="Open the color settings page">
+    Go to `/portal/configuracion/colores.php`. Each color field shows the current value alongside a native color picker.
+  </Step>
+  <Step title="Pick or type a color">
+    Click the color swatch to open the browser color picker, or type a hex code directly into the text input. Both controls stay in sync — changing one updates the other automatically via JavaScript.
+
+    All values must be 6-digit hex codes in the format `#rrggbb`. The form validates the pattern client-side and server-side.
+  </Step>
+  <Step title="Check the live preview">
+    The right-hand **Vista previa** card shows sample buttons and a text block using the current page colors so you can verify contrast before saving.
+  </Step>
+  <Step title="Save changes">
+    Click **Guardar cambios**. The page posts to itself. On success, a green `Colores actualizados correctamente.` banner appears. On validation failure, a red error banner shows the problem.
+  </Step>
+</Steps>
+
+## How settings are stored
+
+Color settings are stored in the `system_colors` table. The table holds a single row with `id = 1`.
+
+```sql
+CREATE TABLE IF NOT EXISTS system_colors
+(
+    id                int primary key default 1,
+    c_primary         varchar(7)  default '#611232',
+    c_secondary       varchar(7)  default '#a57f2c',
+    c_success         varchar(7)  default '#38b44a',
+    c_info            varchar(7)  default '#17a2b8',
+    c_warning         varchar(7)  default '#efb73e',
+    c_danger          varchar(7)  default '#df382c',
+    c_light           varchar(7)  default '#e9ecef',
+    c_dark            varchar(7)  default '#002f2a',
+    c_white           varchar(7)  default '#ffffff',
+    c_body            varchar(7)  default '#212529',
+    c_body_background varchar(7)  default '#f8f9fa'
+);
+```
+
+The repository uses an `INSERT ... ON DUPLICATE KEY UPDATE` statement, so the first save inserts the row and subsequent saves update it in place.
+
+## Architecture overview
+
+<CardGroup cols={2}>
+  <Card title="GetColorUseCase" icon="database">
+    Reads the current color row from `system_colors`. Returns Bootstrap defaults if no row exists.
+  </Card>
+  <Card title="UpdateColorUseCase" icon="pencil">
+    Validates all 11 hex color values, then writes the row using `PdoSettingRepository::updateColors()`.
+  </Card>
+  <Card title="UpdateColorCommand" icon="code">
+    Parses the raw POST payload. Maps Spanish form field names (e.g. `primario`) to the internal `Color` entity properties.
+  </Card>
+  <Card title="Color entity" icon="palette">
+    A `readonly` value object. The constructor enforces hex format (`/^#[0-9a-fA-F]{6}$/`) for every field and throws `InvalidArgumentException` on invalid input.
+  </Card>
+</CardGroup>
+
+<Tip>
+  To reset the portal to the union's brand colors, enter the default values from the table above and click **Guardar cambios**. To reset to plain Bootstrap defaults, leave the table row empty (delete the row manually from the database) and the `GetColorUseCase` fallback will apply.
+</Tip>

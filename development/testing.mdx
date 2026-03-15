@@ -1,0 +1,223 @@
+---
+title: "Testing"
+description: "Pest test framework setup, test structure, and how to run the test suites for SIUT-ITSM."
+---
+
+## Test Framework
+
+SIUT-ITSM uses [Pest](https://pestphp.com/) **v4.4**, built on top of PHPUnit. Pest's expressive, closure-based syntax is used throughout the test suite.
+
+```json
+"require-dev": {
+    "pestphp/pest": "^4.4",
+    "fakerphp/faker": "^1.24"
+}
+```
+
+## Running Tests
+
+<CodeGroup>
+
+```bash All tests
+vendor/bin/pest
+```
+
+```bash With coverage
+vendor/bin/pest --coverage
+```
+
+```bash Specific file
+vendor/bin/pest tests/Unit/Shared/DocumentHelperTest.php
+```
+
+```bash Filter by description
+vendor/bin/pest --filter "normalizes upload path"
+```
+
+```bash Via Composer
+composer run servidor  # dev server; not test runner
+```
+
+</CodeGroup>
+
+<Note>
+  Pest is a dev dependency. Run `composer install` (without `--no-dev`) before running tests.
+</Note>
+
+## PHPUnit Configuration
+
+The `phpunit.xml` file at the project root configures the test runner:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<phpunit
+    bootstrap="vendor/autoload.php"
+    colors="true"
+>
+    <testsuites>
+        <testsuite name="Test Suite">
+            <directory suffix="Test.php">./tests</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>app</directory>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>
+```
+
+Key points:
+
+- Bootstrap uses Composer's autoloader directly — no framework boot required for unit tests.
+- All files matching `*Test.php` anywhere under `tests/` are collected.
+- Coverage source includes the entire `app/` directory.
+
+## Test Structure
+
+```
+tests/
+├── Pest.php          # Global configuration: base test case, custom expectations
+├── TestCase.php      # Base class extending PHPUnit\Framework\TestCase
+├── Feature/          # Integration / HTTP-level tests (currently empty)
+└── Unit/
+    └── Shared/
+        ├── Context/
+        │   └── UserProviderInterfaceTest.php
+        └── DocumentHelperTest.php
+```
+
+### Pest.php — global setup
+
+`tests/Pest.php` applies the custom base test case to Feature tests and registers a global custom expectation:
+
+```php
+// Feature tests use the custom TestCase
+pest()->extend(Tests\TestCase::class)->in('Feature');
+
+// Custom expectation shorthand
+expect()->extend('toBeOne', function () {
+    return $this->toBe(1);
+});
+```
+
+## Existing Unit Tests
+
+### DocumentHelperTest
+
+**File:** `tests/Unit/Shared/DocumentHelperTest.php`
+
+Tests the `App\Shared\Utils\DocumentHelper` utility which resolves allowed document types per role and handles upload path normalisation.
+
+```php
+it('returns only basic documents for no-agremiado', function (): void {
+    $list = DocumentHelper::resolveAllowedDocumentTypes(RoleEnum::NoAgremiado);
+
+    expect($list)
+        ->toBeArray()
+        ->toHaveCount(3)
+        ->toContain(DocumentTypeEnum::Ine)
+        ->toContain(DocumentTypeEnum::ComprobanteDomicilio)
+        ->toContain(DocumentTypeEnum::Curp);
+});
+
+it('returns full document set for other roles', function (): void {
+    $list = DocumentHelper::resolveAllowedDocumentTypes(RoleEnum::Admin);
+
+    expect($list)->toBeArray()->toHaveCount(5)
+        ->toContain(DocumentTypeEnum::Afiliacion)
+        ->toContain(DocumentTypeEnum::ComprobantePago);
+});
+
+it('normalizes upload path (trims and strips prefix)', function (): void {
+    expect(DocumentHelper::normalizeUploadPath(null))->toBe('');
+    expect(DocumentHelper::normalizeUploadPath('/uploads/foo/bar.pdf'))->toBe('foo/bar.pdf');
+});
+
+it('allows admins and leaders to view other users', function (): void {
+    expect(DocumentHelper::canViewOtherUserDocuments(RoleEnum::Admin))->toBeTrue();
+    expect(DocumentHelper::canViewOtherUserDocuments(RoleEnum::Lider))->toBeTrue();
+    expect(DocumentHelper::canViewOtherUserDocuments(RoleEnum::Agremiado))->toBeFalse();
+});
+```
+
+### UserProviderInterfaceTest
+
+**File:** `tests/Unit/Shared/Context/UserProviderInterfaceTest.php`
+
+Verifies the read-only `UserProviderInterface` contract by using an in-memory implementation of `UserContextInterface`.
+
+```php
+it('returns null when there is no authenticated user', function (): void {
+    $context = new InMemoryUserContext();
+    expect(readCurrentUser($context))->toBeNull();
+});
+
+it('returns the authenticated user through the read-only contract', function (): void {
+    $context = new InMemoryUserContext();
+    $user = new AuthenticatedUser(
+        id: 101,
+        name: 'Test User',
+        email: 'test@example.com',
+        role: RoleEnum::Agremiado,
+    );
+    $context->set($user);
+    expect(readCurrentUser($context))->toBe($user);
+});
+
+it('does not cache stale user state through the read-only contract', function (): void {
+    $context = new InMemoryUserContext();
+    $context->force($first);
+    expect(readCurrentUser($context))->toBe($first);
+    $context->force($second);
+    expect(readCurrentUser($context))->toBe($second);
+});
+```
+
+<Note>
+  The `Feature/` directory contains a `.gitkeep` placeholder. HTTP-level feature tests are not yet written.
+</Note>
+
+## Writing New Tests
+
+<Steps>
+  <Step title="Choose the correct directory">
+    - `tests/Unit/` — pure logic, no database, no HTTP. No bootstrapping needed.
+    - `tests/Feature/` — integration tests that may need the container. The `Tests\TestCase` base class is automatically applied via `Pest.php`.
+  </Step>
+  <Step title="Name the file correctly">
+    Files must end in `Test.php` (e.g., `LoginUseCaseTest.php`) to be picked up by PHPUnit.
+  </Step>
+  <Step title="Write the test">
+    ```php
+    <?php
+
+    declare(strict_types=1);
+
+    use App\Modules\Auth\Application\UseCase\LoginUseCase;
+
+    it('returns false for invalid credentials', function (): void {
+        // arrange
+        $repo    = Mockery::mock(CredentialRepositoryInterface::class);
+        $useCase = new LoginUseCase(/* inject mocks */);
+
+        // act & assert
+        expect($useCase->execute('bad@email.com', 'wrong', '127.0.0.1', 'test'))
+            ->toBeFalse();
+    });
+    ```
+  </Step>
+  <Step title="Run and verify">
+    ```bash
+    vendor/bin/pest --filter "returns false for invalid credentials"
+    ```
+  </Step>
+</Steps>
+
+## Test Conventions
+
+- All test files use `declare(strict_types=1)`.
+- Test descriptions are written in plain English following the `it('…')` form.
+- Domain/use-case tests should mock only repository interfaces — domain services can be used directly.
+- Avoid touching the real database in unit tests; use in-memory fakes as shown in `UserProviderInterfaceTest`.

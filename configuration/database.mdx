@@ -1,0 +1,221 @@
+---
+title: Database Configuration
+description: Connect SIUT-ITSM to a MySQL or MariaDB database. This page covers connection settings, how PDO is initialized, the full schema overview, and how to import the schema and seed data.
+---
+
+## Requirements
+
+| Component | Minimum version |
+|-----------|-----------------|
+| MySQL     | 8.0+            |
+| MariaDB   | 10.6+           |
+| PHP ext   | `ext-pdo`, `pdo_mysql` |
+
+The application uses PDO exclusively. No ORM is involved; all queries are written with prepared statements.
+
+## Connection Variables
+
+Set the following variables in your `.env` file. `DB_HOST`, `DB_NAME`, `DB_USER`, and `DB_PASSWORD` are **required**; the application will throw an exception at startup if they are absent.
+
+| Variable      | Default   | Description |
+|---------------|-----------|-------------|
+| `DB_HOST`     | —         | Hostname or IP of the database server |
+| `DB_NAME`     | —         | Database (schema) name |
+| `DB_USER`     | —         | MySQL user |
+| `DB_PASSWORD` | —         | MySQL password |
+| `DB_PORT`     | `3306`    | TCP port |
+
+```ini
+DB_HOST=localhost
+DB_NAME=siutitsm
+DB_USER=siutitsm_user
+DB_PASSWORD=strong_password_here
+DB_PORT=3306
+```
+
+## How the PDO Connection is Established
+
+The `PDO` instance is built by the PHP-DI container inside `config/definitions.php`. The DSN is constructed from `DatabaseConfig`, which is itself populated from environment variables in `config/settings.php`. The charset is hardcoded to `utf8mb4`.
+
+```php
+// config/definitions.php
+PDO::class => function (AppConfig $config) {
+    $dsn = "mysql:host={$config->database->host};dbname={$config->database->database};charset=utf8mb4";
+    return new PDO(
+        $dsn,
+        $config->database->user,
+        $config->database->password,
+        [
+            PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
+            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        ],
+    );
+},
+```
+
+Key PDO attributes set at construction:
+
+- `ERRMODE_EXCEPTION` — all database errors throw `\PDOException`, preventing silent failures.
+- `FETCH_ASSOC` — all result sets are associative arrays by default, avoiding accidental access by numeric index.
+
+Transaction management is handled by `App\Infrastructure\Persistence\PdoTransactionManager`, which wraps `PDO::beginTransaction()`, `PDO::commit()`, and `PDO::rollBack()` and exposes a `transactional(callable)` helper that automatically rolls back on exception.
+
+## Database Setup
+
+<Steps>
+  <Step title="Create the database and user">
+    Connect as a privileged MySQL user and create a dedicated account for the application:
+
+    ```sql
+    CREATE DATABASE siutitsm CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+    CREATE USER 'siutitsm_user'@'localhost' IDENTIFIED BY 'strong_password_here';
+
+    GRANT SELECT, INSERT, UPDATE, DELETE ON siutitsm.* TO 'siutitsm_user'@'localhost';
+
+    FLUSH PRIVILEGES;
+    ```
+  </Step>
+
+  <Step title="Import the schema">
+    Run the `database.sql` file from the project root to create all tables:
+
+    ```bash
+    mysql -u siutitsm_user -p siutitsm < database.sql
+    ```
+
+    Or from within the MySQL client:
+
+    ```sql
+    USE siutitsm;
+    SOURCE /path/to/project/database.sql;
+    ```
+  </Step>
+
+  <Step title="Import seed data">
+    After the schema is created, populate the required catalog tables with initial data:
+
+    ```bash
+    mysql -u siutitsm_user -p siutitsm < database.seed.sql
+    ```
+
+    The seed file inserts:
+    - One row into `system_colors` (default UI color palette)
+    - Income type catalog entries into `cat_income_types` (e.g., Nomina, Aguinaldo, Día del Maestro)
+  </Step>
+
+  <Step title="Verify the connection">
+    Start the built-in PHP server and load the application. Any connection error will surface as a `\PDOException` with a clear message.
+
+    ```bash
+    composer servidor
+    # Equivalent: php -S localhost:8888 -t .
+    ```
+  </Step>
+</Steps>
+
+## Schema Overview
+
+All tables are created by `database.sql`. The schema supports user management, loan workflows, a mail queue, publications, and system customization.
+
+### Core Tables
+
+#### `users`
+
+Central user table. Stores authentication data, personal information, banking details, and labor data for union members.
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `user_id` | `INT AUTO_INCREMENT` | Primary key |
+| `email` | `VARCHAR(100) UNIQUE` | Login identifier |
+| `password_hash` | `VARCHAR(255)` | Bcrypt hash |
+| `role` | `VARCHAR(20)` | Default: `no_agremiado` |
+| `active` | `BOOLEAN` | Soft-disable accounts |
+| `curp` | `VARCHAR(20)` | Mexican CURP identifier |
+| `name`, `surnames` | `VARCHAR` | Full name fields |
+| `salary` | `DECIMAL(12,2)` | Monthly salary |
+| `delete_at` | `DATETIME` | Soft-delete timestamp |
+
+#### `user_documents`
+
+Documents associated with a user (e.g., `afiliacion`, `ine`, `comprobante_domicilio`). Tracks validation status (`pendiente`, `validado`, `rechazado`) and who validated them.
+
+#### `auth_logs`
+
+Audit log for authentication events. Records IP address, user agent, action type, success/failure, and error messages.
+
+#### `password_resets`
+
+Temporary token storage for the password recovery flow. Tokens are stored as `binary(16)` and indexed alongside the user's email address.
+
+### Loan Management Tables
+
+#### `loans`
+
+Core loan record. Tracks the full lifecycle from application to liquidation, including folio (e.g., `SIN-2025-001`), amounts, interest rates, workflow dates, and status.
+
+#### `loan_payment_configuration`
+
+Defines how a loan is repaid — which income sources (`cat_income_types`) are used, how many installments, and which interest calculation method (`simple_aleman` for fortnightly, compound for annual benefits).
+
+#### `loan_amortization`
+
+Generated amortization schedule. One row per payment period, storing scheduled vs. actual payment data, overdue days, and default interest.
+
+#### `loan_extraordinary_payments`
+
+Anticipated or additional payments outside the regular schedule (advances, partial capital payments, full liquidation).
+
+#### `loan_legal_documents`
+
+PDF documents generated during the loan workflow (promissory notes, contracts). Tracks user and finance-office signature status.
+
+#### `loan_restructurings`
+
+History of loan restructurings, linking the original loan to the newly created loan.
+
+#### `loan_receipts`
+
+Auto-generated receipts for each payment event, with a unique folio and optional PDF path.
+
+#### `cat_income_types`
+
+Catalog of income types used for loan repayment scheduling (e.g., biweekly payroll, annual bonuses, holiday pay). Seeded by `database.seed.sql`.
+
+### System Tables
+
+#### `mail_queue`
+
+Persistent email queue used by the asynchronous mail system. Columns of note:
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `recipient` | `TEXT` | Single address or JSON array |
+| `status` | `ENUM` | `pending`, `sending`, `sent`, `failed` |
+| `priority` | `TINYINT` | 1 = urgent, 2 = normal, 3 = newsletter |
+| `attempts` / `max_attempts` | `INT` | Retry tracking (default max: 3) |
+| `lock_token` | `VARCHAR(64)` | Process token to prevent double-sending |
+| `locked_at` | `TIMESTAMP` | Stale lock detection threshold |
+
+#### `publications` / `publication_attachments`
+
+News, notices, and union communications published on the portal, with optional file attachments.
+
+#### `system_colors`
+
+Single-row table (always `id = 1`) that stores the portal's UI color palette as hex values. Seeded by `database.seed.sql` with the union's brand colors (`#611232` primary, `#a57f2c` secondary).
+
+## Transactions
+
+Code that requires atomic operations uses `App\Infrastructure\Persistence\TransactionManager`:
+
+```php
+$transactionManager->transactional(function () use ($repo, $data) {
+    $repo->save($data);
+    // Any exception here triggers automatic rollback
+});
+```
+
+<Note>
+  The `transactional()` helper calls `PDO::rollBack()` on any `\Exception`. Ensure that all operations that must be atomic are placed inside a single `transactional()` call.
+</Note>

@@ -1,0 +1,86 @@
+---
+title: 'Authentication'
+description: 'How users log in, recover passwords, and how the portal is protected from unauthenticated access.'
+keywords: ['login', 'password reset', 'magic link', 'session', 'logout', 'authentication']
+---
+
+The SIUT-ITSM portal uses email-and-password login with two additional account-recovery flows: a password reset link and a magic link (passwordless login). Every portal route is protected by session-based middleware.
+
+## Login
+
+<Steps>
+  <Step title="Open the login page">
+    Navigate to `/cuentas/login.php`. Enter your registered email address and password, then click **Iniciar Sesión**.
+  </Step>
+  <Step title="Credentials are verified">
+    The system looks up your account by email, checks the bcrypt password hash, and confirms your account is active. If the account is inactive, login is refused even if the password is correct.
+  </Step>
+  <Step title="Session is created">
+    On success, your user ID, name, email, and role are stored in the server-side session. You are redirected to the portal dashboard (`/portal/index.php`).
+  </Step>
+</Steps>
+
+<Warning>
+  After **5 consecutive failed login attempts** for the same email address, the account is temporarily locked. Wait a few minutes before trying again.
+</Warning>
+
+## Password reset
+
+Use this flow when you know your email but have forgotten your password.
+
+<Steps>
+  <Step title="Request a reset link">
+    Go to `/cuentas/recuperar-contra.php` and enter your registered email address. Click **Recuperar**.
+  </Step>
+  <Step title="Check your inbox">
+    If the email exists in the system, a reset link is sent immediately. The email contains a unique token valid for **15 minutes**.
+  </Step>
+  <Step title="Set a new password">
+    Click the link in the email. You are taken back to `/cuentas/recuperar-contra.php` with a form to enter and confirm your new password (minimum 8 characters).
+  </Step>
+  <Step title="Log in automatically">
+    After the password is saved, the token is consumed and you are logged in automatically — no second login required.
+  </Step>
+</Steps>
+
+<Note>
+  For security, the system does not confirm whether an email address exists when you submit the reset form. If you do not receive an email within a few minutes, verify the address you entered.
+</Note>
+
+## Magic link (passwordless login)
+
+The magic link flow lets you log in without entering a password. It follows the same token mechanism as password reset:
+
+1. A one-time 32-character hex token is generated and stored server-side.
+2. A link containing the token is sent to your email.
+3. Clicking the link within **15 minutes** authenticates you and consumes the token.
+4. The token cannot be reused after it has been clicked.
+
+## Logout
+
+Click the logout option in the portal navigation. The server destroys your session entirely and logs the event. You are redirected to the public home page.
+
+## Session security
+
+| What is stored | Value |
+|---|---|
+| User ID | Integer primary key |
+| Full name | Display name |
+| Email | Account email |
+| Role | One of: `administrador`, `lider`, `agremiado`, `no_agremiado`, `finanzas` |
+
+All authentication events — successful logins, failed attempts, logouts, and password resets — are recorded in an audit log (`auth_log`) with the IP address, user agent, timestamp, and outcome.
+
+## Portal route protection
+
+Every page under `/portal/` runs through **AuthMiddleware** before rendering. The middleware checks whether an authenticated user exists in the current session. If no session is found, an `UnauthorizedException` is thrown and the user is redirected to the login page.
+
+Pages that require a specific role run an additional **RoleMiddleware** check. If the user is authenticated but does not hold the required role, a `ForbiddenException` is thrown and the user sees the access-denied page (`/portal/acceso-denegado.php`).
+
+```
+Request → AuthMiddleware (authenticated?) → RoleMiddleware (correct role?) → Page handler
+```
+
+<Tip>
+  If you are redirected to the login page from a deep link, the original URL is preserved in a `redirect` parameter. After logging in you will be sent directly to the page you were trying to reach.
+</Tip>
